@@ -16,7 +16,7 @@ not available here.
 <!-- hitl:knob review-rounds -->
 ```dot
 digraph chain {
-    "Brainstorm" -> "Spec committed" -> "/review-spec (≤2 rounds; you triage; human answers YOUR CALL)";
+    "Brainstorm (ends with the evidence pass)" -> "Spec committed" -> "/review-spec (≤2 rounds; you triage; human answers YOUR CALL)";
     "/review-spec (≤2 rounds; you triage; human answers YOUR CALL)" -> "Human approves spec" -> "Plans committed (writing-plans)";
     "Plans committed (writing-plans)" -> "/review-plan (≤2 rounds; bubble-up to spec)" -> "handover agent writes docs/superpowers/handover/<feature>.md";
     "handover agent writes docs/superpowers/handover/<feature>.md" -> "Design session ends; print the launch line";
@@ -29,7 +29,8 @@ digraph chain {
 
 - **Spec gate.** After the spec is committed, run `/review-spec`. You triage every finding
   (APPLY / YOUR CALL / DECLINE); design decisions go to the human one at a time. Stop for
-  approval only after the loop has converged.
+  approval only after the loop has converged. The spec's proof obligations are checked in the
+  same loop (see § Proof obligations).
 - **Plan gate.** After the plans are committed, run `/review-plan`. Same loop; a plan
   finding that is a spec gap is fixed in the spec and recorded there (bubble-up). On
   convergence the handover agent runs by itself and the session ends.
@@ -101,6 +102,7 @@ You cannot end your turn while a spec or plan in the working tree lacks a
 | "This finding is accurate, so fold it in" | Accurate is not the bar. Scope, altitude and proportionality are. |
 | "The reviewer flagged a gap; fix it in this slice" | Check the stack table first. If a later slice owns it, it is DEFERRED. |
 | "The cold review was clean, skip round 2" | In elaborate and complete mode round 2 always runs. A clean cold review is why it was not the cold reviewer's job to find it. |
+| "Nothing here needs showing, so no section" | The section is never absent. Write `None beyond the tests.` and one sentence saying why. |
 | "The hook is blocking me for no reason" | It found an unreviewed artefact. Run the loop or mark the artefact. |
 
 ### Where things live
@@ -220,6 +222,8 @@ The scripts under `scripts/hitl/` need Node 20+.
   once, when a spec has no line and no review recorded yet; otherwise only the human changes
   it. hitl never fetches from the tracker. A malformed line is refused at the spec gate and
   skipped, with a report, when a PR body is written — it never stops an implementation run.
+- Every spec carries a `## Proof obligations` section: its obligations, or
+  `None beyond the tests.` and why (see § Proof obligations).
 - Every slice plan declares **`**Owns:**`** in its header block — the lines between
   the `#` title and the first `##` heading — stating the one capability that slice is
   responsible for. The handover agent copies it into the stack table's `owns` column,
@@ -242,6 +246,85 @@ The scripts under `scripts/hitl/` need Node 20+.
   <reason>`, or `grandfathered (<date>)`. A `Stop` hook refuses to end a session's turn
   while an artefact in the working tree lacks it.
 
+## Proof obligations
+
+A proof obligation is one thing the human would otherwise check by hand, written in the spec
+so that an agent can check it and show the result. Obligations live in the spec's
+`## Proof obligations` section.
+
+```
+### O1 — The Settings screen matches its design
+
+- **Kind:** figma-match            (optional — fills the parts the kind defines)
+- **Claim:** what must be true.
+- **Reference:** what it is compared against (a design frame URL, an expected end state).
+- **Method:** how it is measured, step by step.
+- **Pass rule:** when a row counts as passing.
+- **Artefact:** what the PR must show.
+- **Tools:** what the method needs    (only when no kind supplies it)
+```
+
+- The id `O<N>` is a positive integer without leading zeros, unique across every spec on the
+  feature branch; a second spec on the branch continues the numbering.
+- An obligation that names a kind takes its Method, Pass rule, Artefact and Tools from the
+  kind; a part written in the obligation replaces the kind's. Claim and Reference are always
+  written in the obligation.
+- An obligation is valid only if an agent that was not in the design conversation could carry
+  it out without asking anything.
+- A feature with nothing to show beyond its tests writes `None beyond the tests.` as the
+  section's body, followed by one sentence saying why. The section is never absent and never
+  empty.
+- Ordinary unit and integration tests are not obligations; they stay under the test-driven
+  rule and the local gates. A test the human wants to *see* run (an end-to-end suite) is an
+  obligation whose method is "run this command" and whose artefact is its result.
+
+### Kinds
+
+hitl ships the shape and no kinds. A kind is a reusable recipe for obligations a repository
+asks for often. It states **Method**, **Pass rule**, **Artefact**, **Tools** and, optionally,
+**Applies when** (the standing default, "any change to a screen") and **Touches** (tracked
+paths the method's own tooling rewrites as a side effect), one `- **<Part>:** <text>` bullet
+each. Tools is a comma-separated list of `command: <name>` (a program that must be on the
+PATH) and `tool: <name>` (a tool the Claude session must have, such as one a connector
+provides).
+
+Kinds live in `AGENTS.md` under `## Evidence kinds`, one `### <kind-name>` (kebab-case) per
+kind, and nothing else is read.
+
+### The evidence pass
+
+After the approach is chosen and before the spec is written, the design conversation runs the
+evidence pass, one question at a time:
+
+1. What would you check by hand before merging this?
+2. For each answer: compared against what?
+3. Which of this repository's kinds apply? (Every kind whose *Applies when* fits the feature
+   is proposed; the human keeps or drops each.)
+4. What must you see in the PR to stop checking by hand?
+
+The pass ends with the obligations played back to the human, then written into the spec. In a
+design session that began with a grill, the obligations the pass adds are new, not a
+reopening of the grill's settled decisions; obligations the grill already settled are played
+back, and only what they leave open is asked.
+
+### At the spec gate
+
+There is no new gate and no new document: `/review-spec` reviews the section with the rest of
+the spec. The reviewers report **MISSING** (no section or an empty one, an obligation without
+one of its parts, a kind the repository does not define), **UNCLEAR** (an obligation an agent
+outside the conversation could not carry out without asking) and **UNPROVEN** (a pass rule
+that would pass without the claim being true).
+
+A script, `node scripts/hitl/evidence.mjs list`, reads the section so that nothing downstream
+depends on an agent's reading of it.
+`/review-spec` runs it on every round, before the reviewer. A refusal does not stop the
+review: it enters the triage table as a MISSING finding, one row per reason. It can only be
+APPLY or YOUR CALL — never declined. The human answers that YOUR CALL in one of two ways: fix
+the obligation now, or replace the section with `None beyond the tests.` and one sentence
+saying why. A spec with no section at all is always refused, whatever its `**Reviewed:**` line
+says; the fix is two lines by hand, in one commit: the heading, and `None beyond the tests.`
+with a reason.
+
 ## Review gates
 
 Three cold reviewers plus, in elaborate and complete mode, an adversarial reviewer and, in
@@ -257,7 +340,8 @@ minors listed one line each):
 
 <!-- hitl:knob review-rounds -->
 - `/review-spec` — the umbrella spec, at most two rounds; the human answers YOUR CALL
-  findings one at a time.
+  findings one at a time; the proof obligations section is read by a script first, and what
+  it refuses is a finding that cannot be declined.
 - `/review-plan` — every slice plan of the feature as one batch against the spec, at most
   two rounds; a plan finding that is a spec gap is fixed in the spec (bubble-up) without
   reopening its review. On convergence the handover agent writes the handover document.
@@ -370,3 +454,7 @@ one together with its parser, by PR.
 - The seven finding-type names MISSING · UNCLEAR · CONFLICTS · BREAKS · UNPROVEN · MIS-SLICED · DEFERRED —
   every review command's triage.
 - The `docs/superpowers/` path — the Stop hook, the wipe builder, every command.
+- The `## Proof obligations` heading of a spec, its `### O<N> —` headings and the
+  `None beyond the tests.` line — the evidence script, `/review-spec`.
+- The `## Evidence kinds` heading of `AGENTS.md` and the parts of a kind, **Touches** among
+  them — the evidence script.

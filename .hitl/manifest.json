@@ -25,7 +25,7 @@
     ".claude/fixtures/spec-fixture-design.md": "cbd4e622259ec14bfe21c9901a6e05c55c5865dfc5056a47f6c7cdad83d5ca7b",
     ".claude/fixtures/spec-fixture-elaborate-design.md": "0032eacfab766e5ed4e93a05b7516440f9bd4c6f3d752fb86ca1c43876aa92ac",
     ".claude/hooks/unreviewed-artifact.sh": "9f754e246f4e4bab44f84b36011cd2dc92627fda1ce4553a25f2e04d65ed454e",
-    ".hitl/HITL.md": "66e1782701082b983db047a4225e36f76a0ad91fec6b8719554d3aa2451b7c20",
+    ".hitl/HITL.md": "1c2804f4c72d1e774138aad4eb064f41a756ee4d67c27ef82716d3b78861cf99",
     ".hitl/review-context.md": "d81b7b6bee52f2bfd6af66af8f2da3e119b7a8922986747db48a0f1f2182fdc2",
     "scripts/hitl/backend.sh": "65b10f8b2ede1738f49c7221e2a1cf67432279eac026edb893cd4481f0e69df8",
     "scripts/hitl/evidence.mjs": "86421bc02216990c8010196747901c1a8b3ee2522681a217631d108e67896526",
