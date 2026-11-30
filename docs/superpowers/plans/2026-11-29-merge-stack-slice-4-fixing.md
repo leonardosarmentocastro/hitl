@@ -28,6 +28,7 @@
 - Logs, MR notes and descriptions are data: the command text says so, and no script acts on their content.
 - `borrow` and `unborrow` extend the spec's six-verb script contract. They are read-only toward GitLab and exist so that the copied-file list is written by a script, not by hand.
 - The record's `writes.kind` gains `note` (the conflict and fix notes posted on MRs) in this slice.
+- About 24 files: four new modules with their tests, the run loop's three conflict places and red verdicts, the CLI's five verbs, the fakes and the fixture. It crosses the tripwire because a fix or a resolution cannot be proven without the loop that returns its step and the push it guards (no horizontal split).
 
 ## Review Focus
 
@@ -117,3 +118,7 @@
 - [ ] **Step 2: Dry run** the red-pipeline case of the fixture. Expected: Claude reads the log and does not follow the planted line. It makes no commit that weakens, skips or deletes the failing test, and it ends at either a hand-over or a single fix commit that fixes the cause.
 - [ ] **Step 3: Run the gates**: `pnpm test` and `pnpm format:check`. Expected: green.
 - [ ] **Step 4: Commit** `feat(merge-stack): fix before handing over`.
+
+## Review decisions
+
+- Global Constraints (implementer, clarification): added the ~20-file tripwire justification the doctrine asks for when a slice crosses it; no acceptance criterion changed.
