@@ -81,7 +81,8 @@ the human answers it here.
 
 **Script refusals.** The refusal lines kept from § 1's proof-obligation check enter the table
 too: one row per refusal line, 🔴, Location the plan's `**Proves:**` line
-(`§Proof obligations` for a line naming a spec), the line's reason as the finding. A reviewer
+(`§Proof obligations` for a line naming a spec; the spec's `§Proof obligations O<N>` for a
+line naming only an id), the line's reason as the finding. A reviewer
 finding that says the same is merged into that row. Type MISSING for "no plan proves it" and for a
 plan without the line; CONFLICTS for any other line naming a plan or an id. A line naming a
 spec is a spec gap and follows **Bubble-up**. Its verdict is APPLY or YOUR CALL, never a
@@ -101,7 +102,9 @@ Apply every APPLY and answered YOUR CALL. Record declines in each affected plan'
 
 Before the commit, run § 1's proof-obligation check again. While it still refuses, the
 remaining lines are the same question, asked again on the spot, not a new round. Commit only
-when the script exits 0. Commit:
+when the script exits 0. The one exception: a line the human cannot settle now is recorded as
+an accepted, unresolved blocker; commit the fold-in, then stop as § 5 says — § 6 still refuses
+the handover while the script refuses. Commit:
 
 ```bash
 git add docs/superpowers && git commit -m "docs(plan): fold in plan review round <N+1>"

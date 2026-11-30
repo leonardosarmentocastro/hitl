@@ -160,6 +160,8 @@ describe("the plan gate", () => {
         "A refusal does not stop the review.",
         "Its verdict is APPLY or YOUR CALL, never a DECLINE.",
         "Commit only when the script exits 0.",
+        "a line the human cannot settle now is recorded as an accepted, unresolved blocker",
+        "the spec's `§Proof obligations O<N>` for a line naming only an id",
       ])
         expect(flat(text)).toContain(s);
     }
