@@ -340,8 +340,18 @@ async function run(ctx, opened) {
         );
       }
       if (res.kind === "conflict") {
+        const conflict = `restacking ${branch} onto ${feature} conflicts in ${res.files.join(", ")}.`;
+        // A fix the run made on a lower slice, not the one directly below, is still the likely
+        // cause; only the slice below's own is left for resolving.
+        const lower = record.fixes.filter((f) => record.merges.some((m) => m.iid === f.iid));
+        if (lower.length > 0) {
+          const named = lower.map((f) => `!${f.iid} (${short(f.sha)})`).join(", ");
+          return handover(
+            `${conflict} ${feature} holds this run's fix on ${named}, the likely cause: inspect it by hand.`,
+          );
+        }
         return handover(
-          `restacking ${branch} onto ${feature} conflicts in ${res.files.join(", ")}. ${feature} holds exactly the merged slice's tree, so this is not a squash conflict: inspect it by hand.`,
+          `${conflict} ${feature} holds exactly the merged slice's tree, so this is not a squash conflict: inspect it by hand.`,
         );
       }
       const refused = pushWithLease(dir, branch, head, res.head);

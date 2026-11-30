@@ -17,7 +17,14 @@ import { recordFix } from "../../../runtime/merge-stack/fixes.mjs";
 import { continueRebase } from "../../../runtime/merge-stack/resolve.mjs";
 import { loadRecord, saveRecord } from "../../../runtime/merge-stack/runRecord.mjs";
 import { type FakeClient, type FakeWorld, fakeClient } from "../helpers/merge-stack/fakeClient";
-import { type Origin, commit, makeOrigin, sh, withLine } from "../helpers/merge-stack/gitFixture";
+import {
+  type Origin,
+  branchFrom,
+  commit,
+  makeOrigin,
+  sh,
+  withLine,
+} from "../helpers/merge-stack/gitFixture";
 import {
   FEATURE,
   type Heads,
@@ -392,6 +399,42 @@ describe("a conflict after a merge", () => {
     expect(originHead(work, S3)).not.toBe(s3);
     expect((await record()).resolved.map((r: { branch: string }) => r.branch)).toEqual([S3]);
     expect(world.mrs.find((m) => m.iid === 13)?.target_branch).toBe(FEATURE);
+  });
+});
+
+describe("a conflict after a fix two slices below", () => {
+  it("names that fix as the likely cause", async () => {
+    // A fourth slice !15 on slice 3, editing line 7 of a.txt.
+    const S4 = "feat/x-slice-4";
+    branchFrom(work, S4, `origin/${S3}`);
+    commit(work, S4, { "a.txt": withLine(7, "slice four") }, "slice 4: a");
+    const umbrella = world.mrs.find((m) => m.iid === 10)!;
+    umbrella.description = umbrella.description!.replace(
+      "| 3 | third | !13 |",
+      "| 3 | third | !13 |\n| 4 | fourth | !15 |",
+    );
+    world.mrs.push({ iid: 15, source_branch: S4, target_branch: S3, state: "opened" });
+    // !11 merged before the run; the run fixes !12 on that line, then merges !12 and !13.
+    gitlab.setPipeline(11, heads.s1, "success");
+    await gitlab.merge(11, { sha: heads.s1, squash: true });
+    const restacked = await run();
+    expect([restacked.kind, restacked.iid], restacked.message).toEqual(["wait", 12]);
+    gitlab.setPipeline(12, restacked.sha, "failed");
+    const red = await run();
+    expect([red.kind, red.iid], red.message).toEqual(["red", 12]);
+    writeFileSync(join(red.worktree, "a.txt"), withLine(7, "fixed"));
+    sh(red.worktree, ["add", "-A"]);
+    sh(red.worktree, ["commit", "--quiet", "-m", "fix(merge-stack): a.txt line 7 — fixed it"]);
+    const waiting = await recordFix(ctx, { iid: 12, summary: "a.txt line 7" });
+    expect(waiting.kind, waiting.message).toBe("wait");
+
+    const step = await drive();
+
+    expect(step.kind, step.message).toBe("handover");
+    expect(step.message).toContain(S4);
+    expect(step.message).toContain(`!12 (${waiting.sha.slice(0, 8)})`);
+    expect(step.message).toContain("likely cause");
+    expect(step.message).not.toContain("not a squash conflict");
   });
 });
 
