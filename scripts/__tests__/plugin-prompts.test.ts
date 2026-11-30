@@ -423,3 +423,50 @@ describe("the implementer and the fixer get the session's tools and the obligati
       expect(text).toContain("O<N> · <label> — blocked: <reason>");
     });
 });
+
+describe("/implement-stack proves each slice's obligations", () => {
+  const rendered = renderPlugin(ROOT);
+  for (const [form, text, ev, shim] of [
+    [
+      "installed",
+      renderAll(ROOT, THIS_REPO_CHOICES).get(".claude/commands/implement-stack.md")!.content,
+      "node scripts/hitl/evidence.mjs",
+      "scripts/hitl/pr.sh",
+    ],
+    [
+      "plugin",
+      rendered.get("commands/implement-stack.md")!.content,
+      'node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs"',
+      '"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh"',
+    ],
+  ] as const) {
+    it(`implement-stack (${form}) checks the tools first and freezes the objective from the parent`, () => {
+      const i = (s: string) => text.indexOf(s);
+      expect(i("## 0a. The evidence tools")).toBeGreaterThan(i("## 0. Read the handover"));
+      expect(i("## 0a. The evidence tools")).toBeLessThan(i("## 1. For each slice"));
+      expect(i(`${ev} tools`)).toBeGreaterThan(i("## 0a."));
+      expect(text).toContain('mktemp -d "${TMPDIR:-/tmp}/hitl-evidence.XXXXXX"');
+      expect(text).toContain("search for it once");
+      expect(text).toContain("missingCommands");
+      expect(i("**Freeze the objective.**")).toBeGreaterThan(i("**a. Branch.**"));
+      expect(i("**Freeze the objective.**")).toBeLessThan(i("**b. Implement.**"));
+      expect(text).toContain("never read from the slice branch");
+      expect(text).toContain("for every slice, whether or not its plan proves anything");
+      const written = '> "<HITL_TMP>/objective-<N>.json"'; // the one place the objective file is written
+      expect(text.split(written)).toHaveLength(2);
+      if (form === "installed") {
+        // kinds are in AGENTS.md: read at a commit, from a checkout of it, slice by slice
+        expect(text).toContain('git worktree add -q --detach "<HITL_TMP>/parent" "<O>"');
+        expect(i(written)).toBeGreaterThan(i("**Freeze the objective.**"));
+      } else {
+        // kinds are in no commit: resolved once in § 0a, never again
+        expect(text).not.toContain('"<HITL_TMP>/parent" "<O>"');
+        expect(text).toContain("resolved once, before the first slice");
+        expect(i(written)).toBeGreaterThan(i("## 0a."));
+        expect(i(written)).toBeLessThan(i("## 1. For each slice"));
+      }
+      expect(text).toContain("unsatisfied:");
+      expect(shim).not.toBe("");
+    });
+  }
+});

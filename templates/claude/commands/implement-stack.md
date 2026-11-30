@@ -61,6 +61,81 @@ A `refused` or `error` here is reported in one line and the run continues: the a
 convenience, never a gate.
 
 <!-- hitl:mode end -->
+## 0a. The evidence tools
+
+Before the first slice starts, check every tool the remaining slices' proof obligations need,
+so the pipeline never stops halfway for a missing one. Shell variables do not survive between
+your commands: every value recorded below is written out in full, as a placeholder
+(`<HITL_TMP>`, `<S>`, `<F>`, `<P>`, `<O>`, `<BASE>`, `<E>`), in every later command.
+<!-- hitl:mode no-install -->
+`<Memory>` is the `Memory:` line of the hitl context block.
+<!-- hitl:mode end -->
+
+1. Create the private temporary directory — one per run — and keep the printed path as
+   `<HITL_TMP>`:
+
+   ```bash
+   d=$(mktemp -d "${TMPDIR:-/tmp}/hitl-evidence.XXXXXX") && chmod 700 "$d" && : > "$d/evidence-commits" && echo "$d"
+   ```
+
+2. Run the tools check, with every path listed under `Spec(s):` and the plan of every row
+   whose status is `todo` or `branched`:
+
+<!-- hitl:mode installed -->
+   ```bash
+   node scripts/hitl/evidence.mjs tools --kinds-file AGENTS.md --specs <every Spec(s): path> --plans <the plan of every row whose status is todo or branched>
+   ```
+<!-- hitl:mode no-install -->
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" tools --kinds-dir "<Memory>" --specs <every Spec(s): path> --plans <the plan of every row whose status is todo or branched>
+   ```
+<!-- hitl:mode end -->
+
+3. Exit 2 → **STOP**, printing the script's lines verbatim: an undefined kind; a `Touches`
+   path that is not one file of the repository; a spec without its `## Proof obligations`
+   section, whose line names the two lines to add by hand in one commit. A non-empty
+   `missingCommands` → **STOP**: "evidence tools missing: `<names>` — install them, or change
+   the kind". No slice starts.
+4. Each `sessionTools` name is looked up by string. A name is present when a tool the session
+   can call now has that name, or the session lists that name as available on search; an entry
+   ending in `*` matches by prefix, any tool whose name starts with the text before the `*`.
+   Before any name is declared missing, search for it once with the session's tool search —
+   the exact name; for a `*` entry, the text before the `*` — and count it present if a
+   matching name comes back. Only a name absent from all three is a **STOP** naming it. A
+   session without a tool search skips the search. Matching is by string, never by description
+   or likeness.
+<!-- hitl:mode no-install -->
+5. After every check above passed, the objective of every plan passed in item 2 is resolved
+   now — resolved once, before the first slice — and kept for the whole run. Kinds live in
+   project memory here, in no commit, so no commit check could tell that an implementer
+   changed one that a later slice would then freeze. One call per plan, `<N>` that plan's
+   slice number:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" tools --kinds-dir "<Memory>" --specs <every Spec(s): path> --plans <that slice's plan> > "<HITL_TMP>/objective-<N>.json"
+   ```
+
+   Each slice's `evidence` agent is given this copy; kinds are never resolved again during
+   the run.
+<!-- hitl:mode end -->
+
+Subagents without a fixed tool list get the session's tools; this check rests on that.
+
+**At any STOP anywhere in this command, and at the end of the run**, first leave the tree as
+committed, then remove `<HITL_TMP>`. For a slice whose evidence folder ev2 moved out and ev9
+has not yet committed:
+
+```bash
+rm -rf "<F>"; git checkout -q HEAD -- "<F>" 2>/dev/null
+```
+
+The move was never committed, so HEAD still holds the folder and nothing is lost with
+`<HITL_TMP>`. Then:
+
+```bash
+git worktree remove --force "<HITL_TMP>/parent" 2>/dev/null; rm -rf "<HITL_TMP>"
+```
+
 ## 1. For each slice in table order whose status is `todo` or `branched`
 
 A resumed `branched` slice that has no open PR runs b → c → d again (→ c2 → d2 in elaborate
@@ -94,11 +169,60 @@ Any `STOP` line here ends the run: report the slice number and which check faile
 the stack table's parent may be stale and that `/handover resume` regenerates it, and ask the
 human. Never cut or keep the branch anyway.
 
-**b. Implement.** Spawn `implementer`: branch, plan path, spec path(s), handover path. Wait.
+**Freeze the objective.** It runs for every slice, whether or not its plan proves anything:
+ev1's two guard calls need `<P>`, `<O>` and `<BASE>` on every slice. Record the three commits:
+
+```bash
+git rev-parse "<parent>"   # <P>, and <O>: the commit the objective is read from — here the same
+git rev-parse HEAD         # <BASE>
+```
+
+The objective is the tools check's output for this slice's plan,
+never read from the slice branch, whatever the branch already holds (a resumed slice).
+
+<!-- hitl:mode installed -->
+It is taken now, from a checkout of the commit `<O>`:
+
+```bash
+git worktree add -q --detach "<HITL_TMP>/parent" "<O>"
+( cd "<HITL_TMP>/parent" && node scripts/hitl/evidence.mjs tools --kinds-file AGENTS.md --specs <every Spec(s): path> --plans <this slice's plan> ) > "<HITL_TMP>/objective-<N>.json"; echo "exit $?"
+git worktree remove --force "<HITL_TMP>/parent"
+```
+
+The script's path is relative there, so the parent's own copy of the script runs. A non-zero
+exit → **STOP** with the script's lines.
+<!-- hitl:mode no-install -->
+Nothing is run: the objective is the file § 0a wrote, `<HITL_TMP>/objective-<N>.json`,
+resolved once, before the first slice. Kinds are not resolved again here, so a kind edited in
+project memory while the stack runs changes nothing. The specs' sections and every plan's
+`**Proves:**` line are still held to `<O>` by ev1's second call.
+<!-- hitl:mode end -->
+
+An empty `obligations` array means the slice proves `none`: the measurement (ev2 to ev9) is
+skipped. ev1's two guard calls still run for it, and so does the loop below.
+
+A resumed slice may already hold evidence commits. Each commit of
+`git log --format=%H "<P>..HEAD" -- docs/superpowers/evidence/` is accepted only if its
+subject is exactly `docs(evidence): slice <N>` and every path it touches is under
+`docs/superpowers/evidence/<feature>/slice-<N>/`; accepted ids are appended to
+`<HITL_TMP>/evidence-commits`; any other → **STOP** naming the commit:
+
+```bash
+for c in $(git log --format=%H "<P>..HEAD" -- docs/superpowers/evidence/); do
+  [ "$(git log -1 --format=%s "$c")" = "docs(evidence): slice <N>" ] \
+    && ! git show --format= --name-only "$c" | grep -qv '^docs/superpowers/evidence/<feature>/slice-<N>/' \
+    && echo "$c" >> "<HITL_TMP>/evidence-commits" || echo "STOP slice <N>: commit $c touches the evidence folder"
+done
+```
+
+**b. Implement.** Spawn `implementer`: branch, plan path, spec path(s), handover path, and,
+when the slice's objective has obligations, the `obligations` array of
+`<HITL_TMP>/objective-<N>.json`, verbatim, as the obligations this slice proves. Wait.
 - Reply begins `blocked` → **STOP**. Report the slice number, the task, the command and the
   error verbatim, and ask the human. Do not start the next slice. Do not delete or
   force-push anything.
-- Reply begins `done` → continue.
+- Reply begins `done` → continue. Keep every `unsatisfied:` line of the reply for step
+  **ev**: they are hints for the repair, never shown in the PR.
 
 **c. Review (the cold step).** Read the mode once per slice, when its review starts. Pass every path listed under `Spec(s):` to the script in one call.
 
@@ -302,8 +426,8 @@ rather than as a change it cannot explain.
 
 ## 2. After the last slice
 
-Run `/umbrella-pr` (no `--dry-run`). Report `created: <ref> (draft)` or `updated: <ref>`. Then
-**STOP** with the final report: one line per slice (`slice N — <branch> — PR <ref>`), the
+Run `/umbrella-pr` (no `--dry-run`). Report `created: <ref> (draft)` or `updated: <ref>`.
+Remove `<HITL_TMP>` (§ 0a). Then **STOP** with the final report: one line per slice (`slice N — <branch> — PR <ref>`), the
 umbrella PR, and the sentence "Nothing is merged. The stack is yours to review." Do not mark
 anything ready for review. Do not merge.
 `/umbrella-pr` also builds the wipe PR; when it reports one, add to the final report:
