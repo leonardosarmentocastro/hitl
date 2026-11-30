@@ -4,7 +4,8 @@
 // Subcommands:
 //   list [--kinds-file <path> | --kinds-dir <dir>] <spec>...
 //     Print one line per obligation, `O<N>\t<kind or ->\t<heading>`, specs in argument order and
-//     obligations in document order; `none` when every spec is in the "none" form.
+//     obligations in document order; `none` when every spec is in the "none" form. A file given
+//     twice, under any spelling, is read once.
 //     --kinds-file: the kinds are the `### <kind-name>` (kebab-case) blocks under the file's
 //       `## Evidence kinds` heading (an installed repository's AGENTS.md).
 //     --kinds-dir: the kinds are the project-memory facts of the directory (every `*.md` but
@@ -12,10 +13,11 @@
 //       the kind's, its body holds the bullets.
 //     A missing file, heading or directory is no kinds. At most one kinds source.
 //
-// Grammar. Every line loses a trailing `\r` and trailing spaces before it is matched. Lines
-// inside a fenced block (a line starting with three backticks or `~~~`, to the next such line)
-// are never headings, section starts, section ends or bullets.
-//   section — a line `## Proof obligations` up to the next line starting `## `.
+// Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
+// Lines inside a fenced block are never headings, section starts, section ends or bullets. A
+// fence opens on a line starting with three or more backticks or tildes and closes, as in
+// CommonMark, only on a line of the same character, at least as long, with nothing after it.
+//   section — a line `## Proof obligations` up to the next line starting `# ` or `## `.
 //   "none" form — the section's first non-blank line starts with `None beyond the tests.`
 //     (end of line or a space after it) and some non-blank text follows it.
 //   obligation — `### O<N> — <claim heading text>` (an em dash with a space each side, <N> a
@@ -50,8 +52,8 @@
 //   evidence: <kinds source>: kind '<name>' defined more than once
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const SECTION = "## Proof obligations";
 const NONE = "None beyond the tests.";
@@ -69,17 +71,27 @@ const LIST_USAGE =
 
 class UsageError extends Error {}
 
-/** The file's lines, each without a trailing `\r` or trailing spaces. */
+/** The file's lines, each without its trailing whitespace. */
 function readLines(path) {
   return readFileSync(path, "utf8")
     .split("\n")
-    .map((l) => l.replace(/[ \r]+$/, ""));
+    .map((l) => l.replace(/\s+$/, ""));
 }
 
 /** The reason a file that exists cannot be read (a directory, no permission). */
 const unreadable = (path, e) => `evidence: ${path}: cannot be read (${e.code ?? e.message})`;
 
-const isFence = (line) => line.startsWith("```") || line.startsWith("~~~");
+/** The fence a line opens (its character and run length), or null. */
+function fenceOf(line) {
+  const m = line.match(/^(`{3,}|~{3,})/);
+  return m ? { char: m[1][0], length: m[1].length } : null;
+}
+
+/** Whether `line` closes `open`: the same character, at least as long, nothing after it. */
+function closes(line, open) {
+  const m = line.match(/^(`{3,}|~{3,})$/);
+  return m !== null && m[1][0] === open.char && m[1].length >= open.length;
+}
 
 /**
  * Each section headed by the line `heading`; `body` has every fenced line blanked. `open` is
@@ -88,18 +100,20 @@ const isFence = (line) => line.startsWith("```") || line.startsWith("~~~");
 function sectionsOf(lines, heading) {
   const sections = [];
   let current = null;
-  let fenced = false;
+  let fenced = null;
   lines.forEach((line, i) => {
-    if (isFence(line)) {
-      fenced = !fenced;
-      if (current) current.body.push("");
-      return;
-    }
     if (fenced) {
+      if (closes(line, fenced)) fenced = null;
       if (current) current.body.push("");
       return;
     }
-    if (line.startsWith("## ")) {
+    const open = fenceOf(line);
+    if (open) {
+      fenced = open;
+      if (current) current.body.push("");
+      return;
+    }
+    if (line.startsWith("# ") || line.startsWith("## ")) {
       current = null;
       if (line === heading) {
         current = { start: i, body: [] };
@@ -221,11 +235,24 @@ function parseBullets(body, known) {
 }
 
 /**
- * `parseSpec` on every path, then the check that no id is declared twice. `errors` is every
+ * `parseSpec` on every path, paths that resolve to the same file read once under the first
+ * spelling, then the check that no id is declared twice. `errors` is every
  * reason; `general` leaves out the ones an obligation carries in its own `errors`.
  */
 function readSpecs(paths) {
-  const specs = paths.map(parseSpec);
+  const seen = new Set();
+  const unique = paths.filter((p) => {
+    let key = resolve(p);
+    try {
+      key = realpathSync(p);
+    } catch {
+      // a missing or unreadable path is kept under its resolved spelling; parseSpec reports it
+    }
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const specs = unique.map(parseSpec);
   const errors = specs.flatMap((s) => s.errors);
   const general = specs.flatMap((s) => s.general);
   const where = new Map();

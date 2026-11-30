@@ -2,7 +2,7 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeFact } from "../../runtime/memory.mjs";
 
@@ -207,13 +207,54 @@ describe("evidence list — obligations", () => {
   it("refuses a fence still open at the end of the section, unclosed or nested", () => {
     const unclosed = spec(section(ob("O1", "T", FULL), "```\nquoted\n", ob("O2", "U", FULL)));
     const nested = spec(
-      section(ob("O1", "T", FULL), "````md\n```sh\ninner\n````\n", ob("O2", "U", FULL)),
+      section(ob("O1", "T", FULL), "````md\n```sh\ninner\n```\n", ob("O2", "U", FULL)),
     );
     for (const p of [unclosed, nested])
       expectRefused(
         list(p),
         `evidence: ${p}: a fenced block in '## Proof obligations' is still open at the end of the section — close it, or use a different fence for a block quoted inside another`,
       );
+  });
+
+  it("closes a fence only on the same character, at least as long, with no info string", () => {
+    const inner = "```bash\n## install\n```\n";
+    for (const [open, close] of [
+      ["````md", "````"],
+      ["~~~md", "~~~"],
+    ]) {
+      const p = spec(
+        section(ob("O1", "T", FULL), `${open}\n${inner}${close}\n`, ob("O2", "U", FULL)),
+      );
+      expectOk(list(p), "O1\t-\tT\nO2\t-\tU\n");
+    }
+  });
+
+  it("a quoted none-form section inside a fence is not the section", () => {
+    const p = spec(
+      `## Design\n\n~~~md\n\`\`\`\n${NONE}\n~~~\n\n${section(ob("O1", "T", FULL))}\n~~~text\n\`\`\`\n~~~\n`,
+    );
+    expectOk(list(p), "O1\t-\tT\n");
+  });
+
+  it("a level-1 or level-2 heading ends the section", () => {
+    const p = spec(`${section(ob("O1", "T", FULL))}\n# Appendix\n\n### Notes\n`);
+    expectOk(list(p), "O1\t-\tT\n");
+  });
+
+  it("ignores any trailing whitespace on a heading, tabs included", () => {
+    expectOk(list(spec(NONE.replace("## Proof obligations", "## Proof obligations\t "))), "none\n");
+    expectOk(list(spec(section(ob("O1", "T\t", FULL)))), "O1\t-\tT\n");
+  });
+
+  it("reads a spec given twice, under any spelling, once", () => {
+    const p = spec(section(ob("O1", "T", FULL)));
+    const rel = join(".", relative(process.cwd(), p));
+    for (const args of [
+      [p, p],
+      [p, `./${relative(process.cwd(), p)}`],
+      [p, rel],
+    ])
+      expectOk(list(...args), "O1\t-\tT\n");
   });
 
   it("prints each obligation's reasons together: unknown parts, parts written twice, missing parts", () => {
@@ -266,6 +307,13 @@ describe("evidence list — kinds", () => {
   it("fills Method, Pass rule and Artefact from a kind in AGENTS.md", () => {
     const k = agents(
       `# A\n\n## Evidence kinds\n\n### figma-match\n\n${KIND}\n## Local gates\n\n### not-a-kind\n`,
+    );
+    expectOk(list("--kinds-file", k, byKind()), "O1\tfigma-match\tSettings matches\n");
+  });
+
+  it("a quoted '## Evidence kinds' inside a fence is not the real one", () => {
+    const k = agents(
+      `# A\n\n~~~md\n\`\`\`\n## Evidence kinds\n\n### figma-match\n\n- **Method:** weak\n~~~\n\n## Evidence kinds\n\n### figma-match\n\n${KIND}\n~~~text\n\`\`\`\n~~~\n`,
     );
     expectOk(list("--kinds-file", k, byKind()), "O1\tfigma-match\tSettings matches\n");
   });
