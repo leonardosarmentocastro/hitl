@@ -20,7 +20,11 @@ describe("PR body TL;DR (installed render)", () => {
     expect(i("## TL;DR")).toBeGreaterThan(-1);
     expect(i("## Why")).toBeGreaterThan(i("## TL;DR"));
     expect(i("## Needs you")).toBeGreaterThan(i("## Why"));
-    expect(i("<details>")).toBeGreaterThan(i("## Needs you"));
+    expect(i("<!-- evidence -->")).toBeGreaterThan(i("## Needs you"));
+    expect(i("<!-- /evidence -->")).toBeGreaterThan(i("<!-- evidence -->"));
+    expect(i("<details>")).toBeGreaterThan(i("<!-- /evidence -->"));
+    expect(text).toContain("render --needs-you");
+    expect(text).toContain("never written by hand");
     expect(i("<summary>For agents — skip when reviewing</summary>")).toBeGreaterThan(
       i("<details>"),
     );

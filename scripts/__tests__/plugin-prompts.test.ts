@@ -466,7 +466,86 @@ describe("/implement-stack proves each slice's obligations", () => {
         expect(i(written)).toBeLessThan(i("## 1. For each slice"));
       }
       expect(text).toContain("unsatisfied:");
-      expect(shim).not.toBe("");
+    });
+
+    it(`implement-stack (${form}) runs the evidence step after the last fixer, inside its guards`, () => {
+      const i = (s: string) => text.indexOf(s);
+      const order = [
+        "**d2. Second fix",
+        "**ev. Evidence.**",
+        "**ev1.",
+        "**ev2.",
+        "**ev3.",
+        "**ev4.",
+        "**ev5.",
+        "**ev6.",
+        "**ev7.",
+        "**ev8.",
+        "**ev9.",
+        "**e. Push and open the PR.**",
+      ];
+      order.forEach((s, n) => n && expect(i(s), s).toBeGreaterThan(i(order[n - 1])));
+      // the two guard calls run on every slice: they sit in ev1, above the first sentence that
+      // limits anything to slices with obligations
+      const only = i("only when the slice's objective has obligations");
+      for (const call of [
+        `${ev} guard commits --base "<BASE>"`,
+        `${ev} guard objective --base "<O>"`,
+      ]) {
+        expect(i(call), call).toBeGreaterThan(i("**ev1."));
+        expect(i(call), call).toBeLessThan(only);
+      }
+      expect(only).toBeLessThan(i("**ev2."));
+      expect(only).toBeLessThan(i("**e. Push and open the PR.**"));
+      expect(text).toContain("on every slice, whether or not its objective has obligations");
+      for (const s of [
+        `${ev} render`,
+        `${ev} scan`,
+        `${shim} blob-url`,
+        "--objective",
+        "--feature <feature> --slice <N>",
+        'git commit -q -m "docs(evidence): slice <N>"',
+        `${ev} guard commits --base "<BASE>" --head HEAD --folder docs/superpowers/evidence`,
+        `${ev} guard objective --base "<O>" --head HEAD`,
+        `${ev} guard snapshot --out "<S>/snapshot.json" --folder "<F>"`,
+        `${ev} guard verify --snapshot "<S>/snapshot.json" --folder "<F>"`,
+        'mv "<F>" "<S>/published"',
+        "absent on purpose",
+        "Nothing is committed here",
+        ".claude/settings.local.json",
+        "retried once",
+        "There is never a second repair pass",
+        "git revert --no-edit --no-commit",
+        "a broken rule, not a failing row",
+        "Evidence never stops the stack",
+        "when in doubt you create it",
+        "--exclude-standard --directory | grep -zv '/$' | grep -zE",
+        "inside an ignored folder",
+      ])
+        expect(text, s).toContain(s);
+      const section = text.slice(i("Body (write it")).indexOf("<one section per pr-section fact");
+      if (form === "plugin")
+        expect(section).toBeGreaterThan(
+          text.slice(i("Body (write it")).indexOf("<!-- /evidence -->"),
+        );
+      if (form === "installed") expect(text).toContain("--kinds-file AGENTS.md");
     });
   }
+
+  for (const [form, files] of [
+    ["installed", renderAll(ROOT, THIS_REPO_CHOICES)],
+    ["plugin", rendered],
+  ] as const)
+    it(`the slice review (${form}) never shows the evidence folder`, () => {
+      const at = (p: string) => files.get(form === "installed" ? `.claude/${p}` : p)!.content;
+      expect(
+        at("commands/review-slice.md").match(
+          /^(?:CHANGED=\$\()?git diff [^\n]*':\(exclude\)docs\/superpowers\/evidence'/gm,
+        ),
+      ).toHaveLength(2);
+      for (const a of ["slice-reviewer", "adversarial-reviewer", "security-reviewer"])
+        expect(at(`agents/${a}.md`), a).toContain(
+          "belongs to the orchestrator and the evidence agent and is never a finding",
+        );
+    });
 });

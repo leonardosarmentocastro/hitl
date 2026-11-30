@@ -125,7 +125,7 @@ git worktree remove --force "<HITL_TMP>/parent" 2>/dev/null; rm -rf "<HITL_TMP>"
 ## 1. For each slice in table order whose status is `todo` or `branched`
 
 A resumed `branched` slice that has no open PR runs b → c → d again (→ c2 → d2 in elaborate
-and complete mode), so every review step runs again.
+and complete mode), then ev, so every review step and the measurement run again.
 
 **a. Branch.** Parent and branch name come from the row, never from a rule of your own.
 Resolve the parent before you cut anything. A parent branch deleted when its pull request
@@ -275,6 +275,194 @@ is not `none`. `blocked` → **STOP** with the command and error verbatim; ask t
 
 In elaborate and complete modes the second fixer's commits ship as they are; there is no third review.
 
+**ev. Evidence.** It runs after the last fixer of the slice's mode, on every slice — **ev1**
+always, the measurement that follows it for a slice that proves something, as the sentence
+that closes ev1 says. The measurer is the `hitl:evidence` agent: you measure nothing and write no
+value. Below, `<F>` is `docs/superpowers/evidence/<feature>/slice-<N>` and `<S>` is
+`<HITL_TMP>/slice-<N>`. A STOP below is a broken rule, not a failing row; a failing row never
+stops anything.
+
+**ev1. The commit checks** — on every slice, whether or not its objective has obligations:
+once after the last fixer, before anything else of this step and therefore before step **e**,
+and again before every later evidence run of the slice (ev8). Two calls; exit 2 from either is
+a **STOP** that prints the script's lines verbatim:
+
+```bash
+# a commit that touches the evidence folder and is not one you recorded
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard commits --base "<BASE>" --head HEAD --folder docs/superpowers/evidence $(sed 's/^/--recorded /' "<HITL_TMP>/evidence-commits")
+# the objective's text at two commits: the specs' sections, the kinds, every plan's Proves line
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard objective --base "<O>" --head HEAD --specs <every Spec(s): path> --plans <the plan of every row of the stack table>
+```
+
+No kinds file is passed here: kinds in project memory are in no commit, and the objective
+§ 0a resolved before the first slice holds them as they were then.
+The rule these calls carry: an author of the code cannot loosen what its code is measured
+against, for this slice or a later one — which is why a slice that proves `none` is checked
+too: a later slice's objective is read from this one.
+
+ev2 to ev9 run only when the slice's objective has obligations; a slice that proves `none`
+goes from ev1 to step **e**.
+
+**ev2. An empty folder.** The folder belongs to the `hitl:evidence` agent alone; you own its
+lifecycle. A folder an earlier run committed is moved once to one fixed place,
+`<S>/published/`, and never overwritten: it is what an open PR's body was rendered from, and
+its `results.json` gives the next run its row labels. Nothing is committed here — the
+folder's files show as deleted in the working tree until ev9 commits what replaces them, so
+no commit that removes the folder ever exists and HEAD still holds it if the run stops. Every
+later call in the same run (the retry, the re-measure after the repair, a fix-up section that
+already called it) finds `<S>/published/` in place, or a folder that was never committed, and
+only empties `<F>`. The output of a run that was not usable is deleted, never kept for labels:
+
+```bash
+mkdir -p "<S>"
+if [ ! -e "<S>/published" ] && [ -d "<F>" ] && [ -n "$(git ls-files -- "<F>")" ]; then   # committed by an earlier run: moved once
+  mv "<F>" "<S>/published" && cp "<S>/published/results.json" "<S>/previous-results.json" 2>/dev/null
+fi
+rm -rf "<F>"; mkdir -p "<F>"
+```
+
+From here until ev9, every brief you write for another agent carries the sentence `The
+evidence folder <F> is absent on purpose: its files show as deleted. Do not stage, commit or
+restore them.` A commit of theirs that touches the folder is what ev1's first call stops on.
+
+**ev3. The state before the run.** One call restores the paths the kinds declare (the union of
+`touches` in the objective, one `--touches` each; none when there is none), requires that no
+tracked file differs from HEAD outside `<F>` — the measurement must describe committed code —
+and records what ev6 compares. Exit 2 is a **STOP** with the script's lines (an uncommitted
+change before the run; a `Touches` path that is not one file of the repository — § 0a's tools
+check refuses that one before the first slice, and this refusal stays as the backstop):
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard snapshot --out "<S>/snapshot.json" --folder "<F>" --touches <path> --touches <path>
+```
+
+**ev4. The parent checkout** — one rule, stated here and nowhere else: the checkout and its
+install step are made once per slice, on the slice's first evidence run, only when at least
+one of the slice's obligations has a Method whose text asks for the state before the slice (a
+"before" screenshot, a comparison with the parent). You decide by reading the `method` fields
+of the frozen objective, `<HITL_TMP>/objective-<N>.json`, and nothing else;
+when in doubt you create it. The retry and the re-measure after the repair find `<HITL_TMP>/parent` in place —
+or the decision that none is needed already made — and skip this step. When it is made: it is
+created outside the working tree, set up by you as a design worktree is (the ignored setup
+files: `.worktreeinclude`, else `.env*`), and then you run the repository's install step in it
+— the command the obligation's Method names, else the one the repository's standards name. A
+failure of the checkout, the copy or the install is not a STOP: the brief says the checkout
+could not be set up and why, and the rows that need it come back `not-measured`.
+
+```bash
+git worktree add -q --detach "<HITL_TMP>/parent" "<P>"
+( inc=(-x .env -x '.env.*') && { [ ! -f .worktreeinclude ] || inc=(-X .worktreeinclude); } \
+  && git ls-files -z -oi --exclude-standard --directory | grep -zv '/$' \
+  | xargs -0r git --literal-pathspecs ls-files -z -oi "${inc[@]}" -- \
+  | while IFS= read -rd '' f; do t="<HITL_TMP>/parent/$f"; [ -e "$t" ] || { mkdir -p "${t%/*}" && cp -p "$f" "$t"; }; done )
+```
+
+**ev5. Measure.** Spawn `hitl:evidence` with: the content of `<HITL_TMP>/objective-<N>.json`
+verbatim; the slice branch and its parent; the folder `<F>`; the two values it must write into
+`results.json`, `feature`: `<feature>` and `slice`: `<N>`; the parent checkout's path, or that
+it could not be set up and why, or that none was made because no Method asks for the state
+before the slice; `<S>/previous-results.json` or `none`. Nothing else — not the implementer's
+reply, not a review file, not the handover path.
+The hitl context block is appended, as for every brief.
+Wait.
+
+**ev6. The state after the run** — whatever the agent replied. One call restores the
+`touches` paths again (you restore them; the agent restores nothing, so a run that edited code
+and put it back would still be caught) and compares the tree with ev3's record. Exit 2 is a
+**STOP** — a broken rule, not a failing row — with the script's lines:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard verify --snapshot "<S>/snapshot.json" --folder "<F>" --touches <path> --touches <path>
+```
+
+It refuses a moved HEAD or branch (so any commit), a tracked file changed outside `<F>`, a new
+untracked file outside it that is not ignored, and a change to `.claude/settings.local.json`
+or to a git hook. It does not check other ignored files (build output, a cache), nor anything
+outside the repository — a connector's writes, a comment on a PR — which only the agent's
+instructions forbid.
+
+**ev7. Is the run usable?**
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix x/ --objective "<HITL_TMP>/objective-<N>.json" --feature <feature> --slice <N> >/dev/null
+```
+
+Exit 0 → usable. Anything else — the agent replied `blocked` or nothing, the file is missing,
+the script refused it — is retried once: ev2 to ev7 again, measuring every obligation. If the
+second run is not usable either: keep the obligations of the second file that are whole (when
+`render` without `--objective` accepts the file; otherwise none), add every other obligation
+of the objective to `results.json` as `{ "id", "heading" (from the objective), "artefacts": [],
+"rows": [] }` — writing the file in the `results.json` shape, with this slice's `feature` and
+`slice`, when there is none — and add to `notes` the line `- Evidence: the run produced
+nothing usable for <ids>, twice — shown as not measured.` The PR never opens with evidence
+missing in silence. Then move the measured folder out of the tree, where no fixer can touch
+it: `mv "<F>" "<S>/measured-<k>"` (`<k>` is 1 for the first measurement, 2 for the one after
+the repair).
+
+**ev8. One repair pass**, only when a row of the first measurement is `fail` (`not-measured`
+rows are a missing tool or access, not a code fault: they never go to the repair and never
+count as passing). There is never a second repair pass, and its commits are not reviewed
+again.
+
+1. `git rev-parse HEAD` → `<R0>`. Spawn `hitl:fixer` with a repair brief: branch, plan path, ev2's
+   sentence that the evidence folder is absent on purpose, the objective's `obligations`,
+   every failing row as `O<N> · <label>: expected <expected>, measured <measured>`, and as
+   hints the implementer's `unsatisfied:` lines and, from `<S>/previous-results.json`, the
+   `reason` of a row with the same obligation and label. Every failing row goes, also one
+   already explained. Wait, and keep its per-row lines.
+2. The reply begins `blocked`, or reports a gate that is not green → undo the repair in one
+   commit, so history shows it; the first measurement stands; add the note `- Evidence: the
+   repair pass broke the gates and was undone — the first measurement stands.` This is not the
+   "fixer that cannot reach green" STOP: that one is for fixers acting on review findings. (The
+   `reset` below also brings back a committed folder ev2 moved out; ev9 replaces it.)
+
+   ```bash
+   git reset -q --hard HEAD
+   [ "$(git rev-parse HEAD)" = "<R0>" ] || { git revert --no-edit --no-commit "<R0>..HEAD" && git commit -q -m "revert: undo the evidence repair of slice <N>"; }
+   ```
+
+3. Otherwise run ev1 (the repair's commits are in its range), then ev2 to ev7 once more: the
+   whole slice, from scratch, with `<S>/measured-1/results.json` copied to
+   `<S>/previous-results.json` first so the labels hold.
+4. In the `results.json` that stands (the second measurement, or the first after an undo) set
+   `"repair": true`, and write each `blocked: <reason>` of the fixer into the `reason` of the
+   row with that obligation and label, only where the row's status is `fail`. A failing row
+   with no reason stays `""` and is shown as `no reason given after one repair`. Change no
+   other field: a `status`, an `expected` or a `measured` is never yours to write.
+
+**ev9. Scan, commit, render.** Put the standing folder back
+(`rm -rf "<F>" && mv "<S>/measured-<k>" "<F>"`) and remove the parent checkout — it holds
+copies of the setup files — then:
+
+```bash
+git worktree remove --force "<HITL_TMP>/parent" 2>/dev/null
+args=(); while IFS= read -rd '' f; do args+=(--env-file "$f"); done < <(git ls-files -z -oi --exclude-standard --directory | grep -zv '/$' | grep -zE '(^|/)\.env[^/]*$')
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" scan --folder "<F>" "${args[@]}" || echo "STOP slice <N>: the evidence folder holds a symlink or a value from an ignored .env file"
+git add -- "<F>"
+git diff --cached --quiet -- "<F>" || { git commit -q -m "docs(evidence): slice <N>" -- "<F>" && git rev-parse HEAD >> "<HITL_TMP>/evidence-commits"; }
+git log -1 --format=%H -- "<F>"   # <E>
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url "<E>")" > "<S>/evidence.md"
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url "<E>")" --needs-you > "<S>/needs-you.md"
+```
+
+This one commit is the whole record of the step: it adds the folder, or replaces the content
+an earlier run committed (the files ev2 moved out and the new run did not write again leave
+with it). When nothing is staged — the new measurement is byte for byte the committed one —
+no commit is made and `<E>` is the commit that already holds it.
+
+The `--env-file` list is built as the doctrine's worktree copy lists the ignored setup files:
+`--directory` prints an ignored folder as one entry ending in `/`, which the first `grep`
+drops, so a `.env*` file inside an ignored folder (`node_modules/`, a build folder) is never
+read — a value nobody in the repository wrote cannot stop the run.
+
+A `scan` refusal is a **STOP** that names the files the script printed, never a value; nothing
+is committed. A `render` refusal here (a reason you wrote holds a marker or a heading) is fixed
+in the reason and rendered again. Artefacts are published for good: step **e**'s push sends
+`<E>` before the PR is created, and the links point at it.
+
+Evidence never stops the stack — a row still failing after the repair is shown in the PR with
+its reason.
+
 **e. Push and open the PR.** Every record the shim returns carries `ref` — how this host
 writes a reference to the PR (`#12` on GitHub, `!12` on GitLab). Use `<ref>` in anything you
 post or report; `<number>` only goes to the shim, to `/hitl:review-slice --pr <number>` (§ Fix-up
@@ -322,6 +510,8 @@ outside the `Plan:` line):
 
 <one line per case in the list below; omit the whole section when there is none>
 
+<the content of <S>/evidence.md, verbatim: from the line <!-- evidence --> to the line <!-- /evidence -->; omit when the slice's objective has no obligations (ev2 to ev9 did not run)>
+
 <one section per pr-section fact in the hitl context block's project memory, written as that fact describes; none if there is no such fact>
 
 <details>
@@ -335,6 +525,10 @@ Plan: <plan path>
 
 </details>
 ```
+
+`## Evidence` is rendered by `evidence.mjs render` and pasted whole — never written by hand,
+never shortened, never reworded; it is the one section above the fold at its full length. The
+section order is TL;DR, Why, Needs you, Evidence, then the fold.
 
 A section a pr-section fact asks for that cannot be produced honestly (a screenshot that could
 not be taken) is written as `_not captured_ — <why>`, never invented.
@@ -353,8 +547,11 @@ nothing printed, the body starts at `## TL;DR`.
 
 `## Needs you` holds only these, one line each, and they are not repeated in the fold: a
 deferred gap the reviewer marked 🟠 (it is a question about reordering the slices); "The
-security follow-up did not run for this slice."; each allowed plan edit the implementer made.
-Nothing else is ever written there. The fold's label addresses the human: an agent told to
+security follow-up did not run for this slice."; each allowed plan edit the implementer made;
+and the lines of `<S>/needs-you.md`, verbatim — what `render --needs-you` printed: a failing or
+unmeasured row with its reason, a run that produced nothing usable, a repair that broke the
+gates. Evidence lines come after the other lines of the section. Nothing else is ever written
+there. The fold's label addresses the human: an agent told to
 read the PR body reads the fold.
 
 Update the row in the handover document on this branch: status `open #<number>`, and — if a
@@ -422,4 +619,6 @@ Report as in § 2.
 Merge. Mark ready for review. Force-push unasked (the generated wipe branch is the one
 exception, and only the wipe builder pushes it). Start a slice after a STOP. Review more often than the mode prescribes.
 Open a PR for a slice whose review produced nothing. Ask the human a code-level question —
-decide, record, move on.
+decide, record, move on. Measure an obligation yourself, or write a row's status, expected or
+measured value. Open a PR whose slice proves an obligation without its `## Evidence`. Run a
+second repair pass.
