@@ -117,6 +117,15 @@ export function createGitlab({ apiBase, project, token }) {
         status,
         created_at,
       })),
+    // A branch pipeline for `ref` (`[skip ci]` does not apply to it). GitLab's 400 (no jobs for
+    // it, an unknown ref) comes back as its status and body, for the caller to name.
+    createPipeline: async (ref) => {
+      const { status, json } = await api(ctx, "POST", "/pipeline", {
+        query: { ref },
+        allow: [400],
+      });
+      return { status, json };
+    },
     // The token's own user. `api` is project-scoped; `/projects/../user` is `/api/v4/user`.
     getUser: async () => {
       const { json } = await api({ ...ctx, project: ".." }, "GET", "/user");

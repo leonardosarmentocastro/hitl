@@ -5,11 +5,14 @@
 // Order of work per call: preflight → load or create the run record → branches changed outside
 // the run → greens → the restack on the base (before the first merge only: the base moving later
 // is the umbrella stage's) → the resume check → per slice, bottom up: restack onto the feature
-// branch and retarget, wait for green, merge, check the feature branch's tree. Every record
-// change is saved before the next write. Fixing is not here: a red pipeline and a restack
-// conflict are hand-overs.
+// branch and retarget, wait for green, merge, check the feature branch's tree → the umbrella's
+// own green on the feature head → the wipe MR (`wipe.mjs`) → the umbrella and the final check
+// (`umbrella.mjs`). Every record change is saved before the next write. A merged umbrella skips
+// straight to its final check. A run that ends `done` or `failed` removes its worktree. Fixing is
+// not here: a red pipeline and a restack conflict are hand-overs.
 
 import {
+  closeWorktree,
   contains,
   ensureCommit,
   forkPoint,
@@ -32,6 +35,8 @@ import {
   snapOf,
 } from "./restack.mjs";
 import { loadRecord, newRecord, saveRecord } from "./runRecord.mjs";
+import { mergedOutsideRun, umbrellaStep } from "./umbrella.mjs";
+import { wipeStep } from "./wipe.mjs";
 
 /** Not red: nothing failed, so there is nothing to fix. */
 const STOPPED = new Set(["canceled", "skipped"]);
@@ -133,30 +138,63 @@ function restackHandover(res) {
 
 /**
  * @param {{ gitlab: object; repoRoot: string; umbrellaIid: number; webBase?: string;
- *   acceptDrop?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void> }} ctx
- * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "done-slices";
+ *   acceptDrop?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void>;
+ *   hooks?: object }} ctx
+ * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "done" | "failed";
  *   message: string; iid?: number; sha?: string }>}
  */
 export async function next(ctx) {
+  const { gitlab, repoRoot, umbrellaIid } = ctx;
+  const dir = { path: null };
+  const step = await run(ctx, dir);
+  if ((step.kind === "done" || step.kind === "failed") && dir.path) {
+    closeWorktree(repoRoot, dir.path);
+  }
+  return step;
+}
+
+async function run(ctx, opened) {
   const { gitlab, repoRoot, umbrellaIid, acceptDrop = false, now = Date.now } = ctx;
   const webBase = ctx.webBase ?? "";
   const stamp = () => new Date(now()).toISOString();
 
   const stack = await readStack(gitlab, umbrellaIid);
-  const pre = preflightStep(stack, webBase);
-  if (pre.kind !== "plan") return pre;
+  const umbrellaMerged = stack.umbrella.state === "merged";
+  if (!umbrellaMerged) {
+    const pre = preflightStep(stack, webBase);
+    if (pre.kind !== "plan") return pre;
+  }
 
   const feature = stack.umbrella.source;
   const dir = openWorktree(repoRoot, worktreeName(repoRoot, umbrellaIid));
-  const last = stack.slices[stack.merged - 1];
-  if (last) ensureCommit(dir, last.sha, `refs/merge-requests/${last.iid}/head`);
+  opened.path = dir;
   const loaded = await loadRecord(gitlab, umbrellaIid);
+  if (umbrellaMerged && !loaded) return mergedOutsideRun(umbrellaIid);
+  const last = stack.slices[stack.merged - 1];
+  if (last && !umbrellaMerged) {
+    ensureCommit(dir, last.sha, `refs/merge-requests/${last.iid}/head`);
+  }
   const record = loaded?.data ?? newRecord(baseline(dir, stack), stack.facts);
+  // Absent from records written before the umbrella stage existed.
+  record.preWipe ??= null;
+  record.umbrella ??= null;
   let noteId = loaded?.noteId ?? null;
   const save = async () => {
     noteId = await saveRecord(gitlab, umbrellaIid, noteId, record, renderProof(stack, record));
   };
   if (!loaded) await save();
+
+  const umbrellaCtx = {
+    gitlab,
+    dir,
+    save,
+    now,
+    sleep: ctx.sleep,
+    hooks: ctx.hooks,
+    verdict: (iid, sha, pushedAt) => pipelineVerdict(gitlab, iid, sha, now, pushedAt),
+    noteUrl: () => `${webBase}/-/merge_requests/${umbrellaIid}#note_${noteId}`,
+  };
+  if (umbrellaMerged) return umbrellaStep(umbrellaCtx, stack, record);
 
   const open = stack.slices.filter((s) => s.state === "opened");
   const links = chainOf(stack);
@@ -295,8 +333,29 @@ export async function next(ctx) {
     previous = head;
   }
 
-  return {
-    kind: "done-slices",
-    message: `Every slice is merged into ${feature}; the wipe MR and the umbrella come next (not available yet).`,
-  };
+  if (stack.wipe?.state === "opened") {
+    // The umbrella's own green on the feature head, which holds every slice, before the wipe.
+    const head = remote(feature);
+    record.waitingSince ??= {};
+    const pushedAt =
+      record.pushed[feature] === head ? record.pushedAt[feature] : record.waitingSince[head];
+    const verdict = await pipelineVerdict(gitlab, umbrellaIid, head, now, pushedAt);
+    if (verdict.kind === "handover") return verdict;
+    if (verdict.kind === "wait") {
+      if (pushedAt === undefined) {
+        record.waitingSince[head] = stamp();
+        await save();
+      }
+      return {
+        kind: "wait",
+        message: `Waiting for the umbrella's pipeline on !${umbrellaIid} (${short(head)}) before the wipe MR !${stack.wipe.iid} merges.`,
+        iid: umbrellaIid,
+        sha: head,
+      };
+    }
+    const wiped = await wipeStep({ gitlab, dir, save, now, sleep: ctx.sleep }, stack, record);
+    if (wiped.kind !== "merged") return wiped;
+  }
+
+  return umbrellaStep(umbrellaCtx, stack, record);
 }

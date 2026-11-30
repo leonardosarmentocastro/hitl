@@ -43,6 +43,10 @@ export type FakeWorld = {
   /** Oldest first; listMrPipelines answers newest first, as GitLab does. */
   pipelines?: Record<number, FakePipeline[]>;
   deleteSourceOnMerge?: boolean;
+  /** createPipeline answers this instead of creating one (GitLab's 400 body: `message`). */
+  createPipelineAnswer?: { status: number; message: unknown };
+  /** The status a created pipeline gets; default "created". */
+  createdStatus?: string;
 };
 
 export type Call = { method: string; args: unknown[] };
@@ -267,6 +271,26 @@ export function fakeClient(world: FakeWorld) {
     async listMrPipelines(iid: number) {
       log("listMrPipelines", iid);
       return [...(world.pipelines?.[iid] ?? [])].reverse().map((p) => ({ ...p }));
+    },
+
+    /**
+     * A branch pipeline for `ref` on its head. ASSUMPTION (not seen in a real response): it is
+     * listed first among the pipelines of every open MR whose source branch is `ref`.
+     */
+    async createPipeline(ref: string) {
+      log("createPipeline", ref);
+      const answer = world.createPipelineAnswer;
+      if (answer) return { status: answer.status, json: { message: answer.message } };
+      const sha = (world.bare && branchHead(world.bare, ref)) || `sha-${ref}`;
+      const status = world.createdStatus ?? "created";
+      const created = { id: nextId++, sha, status, created_at: new Date().toISOString() };
+      world.pipelines = { ...(world.pipelines ?? {}) };
+      for (const mr of world.mrs) {
+        if (mr.state === "opened" && mr.source_branch === ref) {
+          world.pipelines[mr.iid] = [...(world.pipelines[mr.iid] ?? []), { ...created }];
+        }
+      }
+      return { status: 201, json: { ...created, ref } };
     },
 
     // Test controls, not part of the client.

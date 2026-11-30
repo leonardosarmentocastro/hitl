@@ -217,6 +217,25 @@ describe("createGitlab against the fake server", () => {
     ]);
   });
 
+  it("createPipeline posts a branch pipeline for the ref and lists it on its MR", async () => {
+    fake.setState(BASE);
+    const res = await client().createPipeline("b5");
+    expect(res.status).toBe(201);
+    expect(res.json).toMatchObject({ ref: "b5", status: "created" });
+    const post = fake.requests().find((r) => r.method === "POST");
+    expect(post?.path).toBe("/api/v4/projects/g%2Fr/pipeline");
+    expect(post?.query).toEqual({ ref: "b5" });
+    const listed = await client().listMrPipelines(5);
+    expect(listed[0]).toMatchObject({ id: res.json.id, status: "created" });
+  });
+
+  it("a pipeline GitLab will not create comes back as its 400 and message", async () => {
+    const message = { base: ["No stages / jobs for this pipeline."] };
+    fake.setState({ ...BASE, createPipeline: { status: 400, message } });
+    const res = await client().createPipeline("b5");
+    expect(res).toEqual({ status: 400, json: { message } });
+  });
+
   it("sends the token only in PRIVATE-TOKEN and never prints it", async () => {
     fake.setState(BASE);
     const out = vi.spyOn(process.stdout, "write");

@@ -6,7 +6,8 @@
 // collapsed `<details>`. A note without the marker is never a record.
 //
 // @typedef {{ head: string; fork: string; fingerprint: string; patchIds: string[] }} Snap
-// @typedef {{ kind: "retarget" | "rebaseline" | "accept-drop" | "undraft"; iid?: number;
+// @typedef {{ kind: "retarget" | "rebaseline" | "accept-drop" | "undraft" | "create-pipeline";
+//   iid?: number;
 //   branch?: string; detail: string; at: string }} Write
 // @typedef {{
 //   version: 1;
@@ -21,6 +22,10 @@
 //     restored?: boolean }[];
 //   greens: string[];
 //   preWipe?: string | null;
+//   umbrella?: null | { F: string; B: string; fingerprint: string | null; rebased: boolean;
+//     preWipeGreen: boolean; created: { id: number; sha: string } | null; seenAt: string;
+//     M: string | null; outcome: "done" | "done-with-explanation" | "failed" | null;
+//     landed: string[]; differing: string[]; mergedOutside?: boolean };
 // }} RunRecord
 
 export const MARKER = "<!-- hitl:merge-stack run-record v1 -->";
@@ -41,6 +46,7 @@ export function newRecord(baseline, facts) {
     merges: [],
     greens: [],
     preWipe: null,
+    umbrella: null,
   };
 }
 

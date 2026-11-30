@@ -86,16 +86,24 @@ const targetOf = (iid: number) => world.mrs.find((m) => m.iid === iid)?.target_b
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const pushes = () => gitlab.calls.filter((c) => c.method === "merge");
 
-/** Call `next` until it stops waiting, turning each waited pipeline green. */
+/**
+ * Call `next` until it stops waiting on a slice, turning each waited slice pipeline green. Once
+ * every slice is merged, `next` waits on the umbrella's pipeline (!10): the umbrella stage's own
+ * tests are in umbrella.test.ts.
+ */
 async function drive({ between = () => {} } = {}): Promise<Step> {
   for (let i = 0; i < 10; i++) {
     const step = await run();
-    if (step.kind !== "wait") return step;
+    if (step.kind !== "wait" || step.iid === 10) return step;
     gitlab.setPipeline(step.iid, step.sha, "success");
     between();
   }
   throw new Error("still waiting after 10 calls");
 }
+
+/** Every slice is merged: the run moved on to the umbrella's pipeline. */
+const expectSlicesDone = (step: Step) =>
+  expect([step.kind, step.iid], step.message).toEqual(["wait", 10]);
 
 /** `git ls-tree -r` of a commit, one entry per line. */
 const listing = (ref: string) => sh(work, ["ls-tree", "-r", ref]).split("\n");
@@ -114,9 +122,9 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(step.message).toBe(
-      "Every slice is merged into feat/x; the wipe MR and the umbrella come next (not available yet).",
+      `Waiting for the umbrella's pipeline on !10 (${originHead(work, FEATURE).slice(0, 8)}).`,
     );
     expect(mergedOrder()).toEqual([11, 12, 13]);
     expect(stateOf(10)).toBe("opened");
@@ -146,7 +154,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(gitlab.calls.filter((c) => c.method === "retarget")).toEqual([]);
     expect((await record()).writes).toEqual([]);
   });
@@ -305,7 +313,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
   });
 
@@ -319,7 +327,7 @@ describe("next", () => {
     const step = await run();
 
     // The check comes first; the slices above reuse their green trees and merge.
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     const merges = (await record()).merges;
     expect(merges[0]).toMatchObject({ iid: 11, ok: true, head: heads.s1 });
     expect(merges[0].commit).toBe(world.mrs.find((m) => m.iid === 11)?.squash_commit_sha);
@@ -357,7 +365,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind, step.message).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
     const files = listing(originHead(work, FEATURE)).map((l) => l.split("\t")[1]);
     expect(files).toEqual(expect.arrayContaining(["b.txt", "b2.txt", "c.txt", "c2.txt"]));
@@ -447,7 +455,7 @@ describe("next", () => {
     commit(work, FEATURE, { "b.txt": "b1\n" }, "feature: restore b.txt");
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
     expect(
       (await record()).merges.map((m: { iid: number; ok: boolean; restored?: boolean }) => [
@@ -471,7 +479,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
   });
 
@@ -495,7 +503,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind, step.message).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
     const kinds = (await record()).writes.map((w: { kind: string }) => w.kind);
     expect(kinds).not.toContain("accept-drop");
@@ -512,7 +520,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind, step.message).toBe("done-slices");
+    expectSlicesDone(step);
     expect((await record()).writes.map((w: { kind: string }) => w.kind)).not.toContain(
       "accept-drop",
     );
@@ -556,15 +564,17 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
+    const top = world.mrs.find((m) => m.iid === 13)?.squash_commit_sha as string;
+    sh(work, ["fetch", "--quiet", "origin"]);
     expect(
-      git(work, ["merge-base", "--is-ancestor", main, originHead(work, FEATURE)], {
-        allowFail: true,
-      }).code,
+      git(work, ["merge-base", "--is-ancestor", main, top], { allowFail: true }).code,
     ).not.toBe(0);
-    expect(
-      git(work, ["merge-base", "--is-ancestor", featureBefore, originHead(work, FEATURE)]).code,
-    ).toBe(0);
+    expect(git(work, ["merge-base", "--is-ancestor", featureBefore, top]).code).toBe(0);
+    // The umbrella stage (step 4) is what brings the moved base in.
+    expect(git(work, ["merge-base", "--is-ancestor", main, originHead(work, FEATURE)]).code).toBe(
+      0,
+    );
   });
 
   it("the run record is the only state", async () => {
@@ -580,7 +590,7 @@ describe("next", () => {
       between: () => rmSync(dir() as string, { recursive: true, force: true }),
     });
 
-    expect(step.kind).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
   });
 
@@ -595,7 +605,7 @@ describe("next", () => {
 
     const step = await drive();
 
-    expect(step.kind, step.message).toBe("done-slices");
+    expectSlicesDone(step);
     expect(mergedOrder()).toEqual([11, 12, 13]);
   });
 });

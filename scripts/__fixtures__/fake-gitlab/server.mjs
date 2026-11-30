@@ -14,6 +14,7 @@
 //     projectApprovals?: ProjectApprovals | "forbidden" | "missing" (GET /projects/:p/approvals;
 //       403, or 404 as on a tier without the API),
 //     pipelines?: { [iid]: Pipeline[] } (GET merge_requests/:iid/pipelines, newest first),
+//     createPipeline?: { status, message } (POST /projects/:p/pipeline answers it instead),
 //     mergeScript?: { [iid]: { status, message }[] } (PUT merge_requests/:iid/merge answers
 //       these, one per call, before it merges),
 //     bare?: <path> (a bare repository: a merge squashes the source branch onto the target,
@@ -21,7 +22,7 @@
 // with MR and Discussion in GitLab's REST shape. Every request appends one JSON line to the
 // log: { method, path, query, token, body } (body parsed as JSON when it is). Writes —
 // POST merge_requests, PUT merge_requests/:iid, PUT merge_requests/:iid/merge,
-// POST merge_requests/:iid/notes — rewrite the state file. A POST for a source and target branch that already have an opened MR is 409.
+// POST merge_requests/:iid/notes, POST pipeline — rewrite the state file. A POST for a source and target branch that already have an opened MR is 409.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -142,6 +143,35 @@ function handle(req, res, bodyText) {
     if (state.projectApprovals === "forbidden") return send(res, 403, { message: "403 Forbidden" });
     if (state.projectApprovals === "missing") return send(res, 404, { message: "404 Not Found" });
     return send(res, 200, state.projectApprovals ?? { reset_approvals_on_push: false });
+  }
+
+  // ASSUMPTION (not seen in a real response): a created branch pipeline answers 201 with
+  // { id, sha, ref, status: "created" } and is listed first among the pipelines of every open MR
+  // whose source branch is the ref.
+  if (req.method === "POST" && rest.length === 1 && rest[0] === "pipeline") {
+    if (state.createPipeline) {
+      return send(res, state.createPipeline.status, { message: state.createPipeline.message });
+    }
+    const ref = query.ref;
+    let sha = `sha-${ref}`;
+    if (state.bare) {
+      try {
+        sha = gitIn(state.bare, ["rev-parse", `refs/heads/${ref}^{commit}`]);
+      } catch {
+        return send(res, 400, { message: { base: ["Reference not found"] } });
+      }
+    }
+    const pipelines = { ...(state.pipelines ?? {}) };
+    const all = Object.values(pipelines).flat();
+    const id = all.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1;
+    const created = { id, sha, ref, status: "created", created_at: new Date().toISOString() };
+    for (const mr of mrs) {
+      if (mr.state === "opened" && mr.source_branch === ref) {
+        pipelines[mr.iid] = [created, ...(pipelines[mr.iid] ?? [])];
+      }
+    }
+    save({ ...state, pipelines });
+    return send(res, 201, created);
   }
 
   if (req.method === "GET" && rest.length === 1 && rest[0] === "merge_requests") {

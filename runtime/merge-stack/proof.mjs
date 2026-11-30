@@ -1,14 +1,20 @@
 // /hitl:merge-stack — the proof: the human lines of the run record, rendered from its data. The
 // same lines head the note on the umbrella and the session's summary, so the completed record is
-// the proof. This slice writes the baseline, the restack check, the writes and the merges; the
-// final check comes with the umbrella.
+// the proof: the baseline, the restack check, every write, one line per merge with its tree check,
+// the umbrella's merge and the final check.
 
 const short = (sha) => (sha ?? "").slice(0, 8);
+
+const OUTCOME = {
+  done: "done",
+  "done-with-explanation": "done with explanation",
+  failed: "failed",
+};
 
 const reset = (v) => (v === null ? "unverified (the token cannot read it)" : v ? "on" : "off");
 
 /**
- * @param {{ umbrella: { source: string } }} stack
+ * @param {{ umbrella: { source: string; target?: string; iid?: number } }} stack
  * @param {import("./runRecord.mjs").RunRecord} record
  * @returns {string[]}
  */
@@ -38,6 +44,25 @@ export function renderProof(stack, record) {
     const restored = m.restored ? ` (${feature} restored by the operator)` : "";
     const as = m.commit ? `merged as ${short(m.commit)}` : `head ${short(m.head)}`;
     lines.push(`- !${m.iid} — ${as} — contents ${m.ok ? "✓" : "✗"}${restored}`);
+  }
+
+  const u = record.umbrella;
+  const base = stack.umbrella.target ?? "the base";
+  if (u?.M) {
+    const iid = stack.umbrella.iid !== undefined ? `!${stack.umbrella.iid}` : "the umbrella";
+    lines.push(`- ${iid} (umbrella) — merged into ${base} as ${short(u.M)}`);
+  }
+  if (u?.outcome) {
+    lines.push(`- Final check: ${OUTCOME[u.outcome] ?? u.outcome}`);
+    if (u.outcome === "failed") {
+      for (const path of u.differing) lines.push(`  - differs from ${feature}: ${path}`);
+    } else {
+      for (const c of u.landed) {
+        const at = c.indexOf(" ");
+        const [sha, subject] = at === -1 ? [c, ""] : [c.slice(0, at), c.slice(at + 1)];
+        lines.push(`  - also on ${base} in the window: ${short(sha)} ${subject}`);
+      }
+    }
   }
   return lines;
 }

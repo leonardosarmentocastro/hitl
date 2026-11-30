@@ -28,6 +28,8 @@ export type GitlabState = {
   mergeScript?: Record<string, { status: number; message: string }[]>;
   /** A bare repository a merge squashes the source branch into the target of. */
   bare?: string;
+  /** POST /projects/:p/pipeline answers this instead of creating one. */
+  createPipeline?: { status: number; message: unknown };
   /** GET .../merge_requests/:iid/pipelines, newest first. */
   pipelines?: Record<string, Record<string, unknown>[]>;
 };
