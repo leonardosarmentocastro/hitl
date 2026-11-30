@@ -17,6 +17,10 @@
 //     `**Proves:**` line of the plan's header block (the lines before the first line starting
 //     `## `). Print one line per plan, in argument order, `<plan>\t<ids joined by ",", in the
 //     order written, or none>`. Takes no kinds source: it needs the ids only.
+//     The line's value is `none` or ids `O<N>` separated by commas, each id once; surrounding
+//     whitespace, a trailing `\r`, spaces around commas and one trailing period are ignored;
+//     `none` and ids are case-sensitive. A plan without the line reads as `none` only when every
+//     spec is in the "none" form. "No plan proves it" waits until every plan's line was read.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -57,6 +61,9 @@
 //   evidence: <kinds source>: kind '<name>' defined more than once
 //   evidence: usage: evidence.mjs check --specs <spec>... --plans <plan>...
 //   evidence: <plan>: no such file
+//   evidence: <plan>: no '**Proves:**' line in its header block — add '**Proves:** none' or the ids this slice proves
+//   evidence: <plan>: malformed '**Proves:**' value '<value>' — use 'none' or ids like 'O1, O2'
+//   evidence: <plan>: more than one '**Proves:**' line in its header block
 //   evidence: <plan>: proves O<N>, which no spec declares
 //   evidence: O<N>: no plan proves it
 //   evidence: O<N>: proved by more than one plan — <plan>, <plan>
@@ -489,28 +496,72 @@ function readProves(planPath) {
   } catch (e) {
     return { ids: null, errors: [unreadable(planPath, e)] };
   }
-  for (const line of headerBlock(lines)) {
-    if (!line.startsWith(`${PROVES} `)) continue;
-    const value = line.slice(PROVES.length).trim();
-    if (value === "none") return { ids: [], errors: [] };
-    if (/^O[1-9][0-9]*(, O[1-9][0-9]*)*$/.test(value))
-      return { ids: value.split(", "), errors: [] };
-  }
-  return { ids: null, errors: [] };
+  const found = headerBlock(lines).filter((l) => l.startsWith(PROVES));
+  if (found.length === 0) return { ids: null, errors: [] };
+  if (found.length > 1)
+    return {
+      ids: null,
+      errors: [`evidence: ${planPath}: more than one '${PROVES}' line in its header block`],
+    };
+  const value = found[0].slice(PROVES.length).trim();
+  const ids = provesValue(value);
+  if (ids !== null) return { ids, errors: [] };
+  return {
+    ids: null,
+    errors: [
+      `evidence: ${planPath}: malformed '${PROVES}' value '${value}' — use 'none' or ids like 'O1, O2'`,
+    ],
+  };
+}
+
+/**
+ * The ids a `**Proves:**` value names, `[]` for `none`, null when it is malformed. One trailing
+ * period and the spaces around commas are ignored; `none` and ids are case-sensitive.
+ */
+function provesValue(value) {
+  const text = value.endsWith(".") ? value.slice(0, -1).trim() : value;
+  if (text === "none") return [];
+  const ids = text.split(",").map((id) => id.trim());
+  if (!ids.every((id) => /^O[1-9][0-9]*$/.test(id))) return null;
+  if (new Set(ids).size !== ids.length) return null;
+  return ids;
+}
+
+/**
+ * The ids a plan proves, the one copy of the rule for a plan without the line: it reads as
+ * `none` when `everySpecNone` (the specs declare no obligation and none was refused), and is
+ * refused otherwise.
+ */
+function planProves(planPath, everySpecNone) {
+  const { ids, errors } = readProves(planPath);
+  if (errors.length > 0 || ids !== null) return { ids: ids ?? [], errors };
+  if (everySpecNone) return { ids: [], errors: [] };
+  return {
+    ids: [],
+    errors: [
+      `evidence: ${planPath}: no '${PROVES}' line in its header block — add '${PROVES} none' or the ids this slice proves`,
+    ],
+  };
 }
 
 /** Whether each obligation of `specPaths` is proved by exactly one of `planPaths`. */
 function check(specPaths, planPaths) {
   const read = readSpecs(specPaths);
   const specOk = read.errors.length === 0;
+  const everySpecNone = specOk && read.ids.length === 0;
   const declared = new Set(read.ids);
   const errors = [...read.errors];
   const lines = [];
   const provers = new Map();
+  let unread = false;
   for (const planPath of planPaths) {
-    const proves = readProves(planPath);
+    // While a spec is refused, a plan without the line is not judged: only its own reading is.
+    const proves = specOk ? planProves(planPath, everySpecNone) : readProves(planPath);
     errors.push(...proves.errors);
-    if (proves.errors.length > 0) continue;
+    if (proves.errors.length > 0) {
+      unread = true;
+      continue;
+    }
     const ids = proves.ids ?? [];
     lines.push(`${planPath}\t${ids.length === 0 ? "none" : ids.join(",")}`);
     if (!specOk) continue;
@@ -524,8 +575,10 @@ function check(specPaths, planPaths) {
     const byNumber = [...declared].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
     for (const id of byNumber) {
       const plans = provers.get(id) ?? [];
-      if (plans.length === 0) errors.push(`evidence: ${id}: no plan proves it`);
-      else if (plans.length > 1)
+      if (plans.length === 0) {
+        // Not judged while a plan's line is unread: that plan may be the one that proves it.
+        if (!unread) errors.push(`evidence: ${id}: no plan proves it`);
+      } else if (plans.length > 1)
         errors.push(`evidence: ${id}: proved by more than one plan — ${plans.join(", ")}`);
     }
   }

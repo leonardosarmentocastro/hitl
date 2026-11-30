@@ -110,6 +110,64 @@ describe("evidence check", () => {
     ]);
   });
 
+  it("refuses a plan without the line when a spec has obligations", () => {
+    const a = plan("");
+    expectRefused(run([spec(ob(1))], [a]), [
+      `evidence: ${a}: no '**Proves:**' line in its header block — add '**Proves:** none' or the ids this slice proves`,
+    ]); // one line: R1 for O1 is not added while a plan's line is unread
+  });
+
+  // a pin, not a red-green cycle: it passes on arrival (Task 1 already reads a plan without the
+  // line as proving nothing) and holds the "every spec says none" half of the rule once
+  // planProves owns it
+  it("reads a plan without the line as none when every spec says none", () => {
+    const a = plan(""),
+      b = plan("**Proves:** none");
+    expectOk(run([spec(NONE), spec(NONE)], [a, b]), [`${a}\tnone`, `${b}\tnone`]);
+  });
+
+  it("refuses a plan without the line when only one of two specs says none", () => {
+    const a = plan(""),
+      b = plan("**Proves:** O1");
+    expectRefused(run([spec(NONE), spec(ob(1))], [a, b]), [
+      `evidence: ${a}: no '**Proves:**' line in its header block`,
+    ]);
+  });
+
+  it("does not count a line quoted below the first ##", () => {
+    const quoted = plan("", "**Proves:** O1");
+    expectOk(run([spec(NONE)], [quoted]), [`${quoted}\tnone`]);
+    expectRefused(run([spec(ob(1))], [quoted]), [
+      `evidence: ${quoted}: no '**Proves:**' line in its header block`,
+    ]);
+  });
+
+  it("ignores spaces, one trailing period and Windows line endings", () => {
+    const a = plan("**Proves:**   O1 ,O2. "),
+      b = plan("**Proves:** none."),
+      c = plan("**Proves:** O3", "body", "\r\n");
+    expectOk(run([spec(ob(1) + ob(2) + ob(3))], [a, b, c]), [
+      `${a}\tO1,O2`,
+      `${b}\tnone`,
+      `${c}\tO3`,
+    ]);
+  });
+
+  for (const value of ["O1 and O2", "o1", "O01", "none, O1", "O1, O1", "None", "O1,", ""])
+    it(`refuses the malformed value '${value}'`, () => {
+      const a = plan(`**Proves:** ${value}`);
+      expectRefused(run([spec(ob(1) + ob(2))], [a]), [
+        `evidence: ${a}: malformed '**Proves:**' value '${value}' — use 'none' or ids like 'O1, O2'`,
+      ]);
+    });
+
+  it("refuses two lines in one header block", () => {
+    const a = plan("**Proves:** O1\n**Proves:** none");
+    expectRefused(run([spec(ob(1))], [a]), [
+      `evidence: ${a}: more than one '**Proves:**' line in its header block`,
+    ]);
+  });
+
   it("refuses a call without --plans or without --specs", () => {
     const usage = "evidence: usage: evidence.mjs check --specs <spec>... --plans <plan>...";
     expectRefused(
