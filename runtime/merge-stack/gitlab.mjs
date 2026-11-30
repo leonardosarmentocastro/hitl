@@ -5,6 +5,17 @@
 import { api, paged } from "../pr/gitlab.mjs";
 import { problemMessage, resolveHost } from "../pr/host.mjs";
 
+// GitLab's own draft rule, copied from runtime/pr/gitlab.mjs (`GITLAB_DRAFT`): only these
+// leading markers (or a title that is exactly "Draft") make an MR a draft.
+const GITLAB_DRAFT = /^(?:\[draft\]|\(draft\)|draft:|draft - |draft$)/i;
+
+/** `title` without GitLab's draft prefix, repeated markers included. */
+export function readyTitle(title) {
+  let out = title;
+  while (GITLAB_DRAFT.test(out)) out = out.replace(GITLAB_DRAFT, "").trimStart();
+  return out;
+}
+
 // An MR page or one of its tabs (`/diffs`, `/commits`, `/pipelines`), as copied from a browser.
 const MR_PATH = /^\/(.+?)\/-\/merge_requests\/(\d+)(?:\/[a-z_]+)?\/?$/;
 
@@ -93,6 +104,11 @@ export function createGitlab({ apiBase, project, token }) {
     },
     retarget: async (iid, base) => {
       await api(ctx, "PUT", mr(iid), { body: { target_branch: base } });
+    },
+    // Out of Draft: the current title with GitLab's draft prefix removed.
+    markReady: async (iid) => {
+      const { json } = await api(ctx, "GET", mr(iid));
+      await api(ctx, "PUT", mr(iid), { body: { title: readyTitle(json?.title ?? "") } });
     },
     listMrPipelines: async (iid) =>
       (await paged(ctx, `${mr(iid)}/pipelines`, {})).map(({ id, sha, status, created_at }) => ({

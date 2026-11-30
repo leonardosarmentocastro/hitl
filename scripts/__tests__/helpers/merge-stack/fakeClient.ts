@@ -17,6 +17,7 @@ export type FakeMr = {
   target_branch: string;
   state: "opened" | "merged" | "closed" | "locked";
   draft?: boolean;
+  title?: string;
   sha?: string;
   web_url?: string;
   description?: string;
@@ -106,6 +107,9 @@ function mergeInBare(bare: string, source: string, target: string, drop?: string
   gitIn(bare, ["update-ref", `refs/heads/${target}`, merge, targetHead]);
   return { squash, merge };
 }
+
+/** GitLab's draft rule (runtime/pr/gitlab.mjs `GITLAB_DRAFT`). */
+const DRAFT = /^(?:\[draft\]|\(draft\)|draft:|draft - |draft$)/i;
 
 type MergeAnswer = { status: number; json: unknown };
 
@@ -250,6 +254,15 @@ export function fakeClient(world: FakeWorld) {
     async retarget(iid: number, base: string) {
       log("retarget", iid, base);
       find(iid).target_branch = base;
+    },
+    /** Out of Draft: the title without GitLab's draft prefix (as the real client PUTs it). */
+    async markReady(iid: number) {
+      log("markReady", iid);
+      const mr = find(iid);
+      let title = mr.title ?? "";
+      while (DRAFT.test(title)) title = title.replace(DRAFT, "").trimStart();
+      mr.title = title;
+      mr.draft = false;
     },
     async listMrPipelines(iid: number) {
       log("listMrPipelines", iid);

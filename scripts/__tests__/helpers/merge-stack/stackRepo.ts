@@ -1,15 +1,21 @@
 // scripts/__tests__/helpers/merge-stack/stackRepo.ts — the git side of the three-slice stack in
 // threeSliceStack.ts: the feature branch `feat/x` (two commits) and slices `feat/x-slice-1`,
 // `feat/x-slice-2` (two commits, `b.txt` then `b2.txt`) and `feat/x-slice-3`, each branched from
-// the one below, pushed to a bare origin. Each branch touches its own file.
+// the one below, pushed to a bare origin. Each branch touches its own file. `buildWipe` adds the
+// wipe branch `feat/x-wipe` on slice 3.
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { commit, sh } from "./gitFixture";
+import { branchFrom, commit, sh } from "./gitFixture";
 
 export const FEATURE = "feat/x";
 export const S1 = "feat/x-slice-1";
 export const S2 = "feat/x-slice-2";
 export const S3 = "feat/x-slice-3";
+export const WIPE = "feat/x-wipe";
+
+/** The transient docs `buildStack({ docs: true })` puts on the feature branch. */
+export const DOCS = ["docs/superpowers/specs/x-design.md", "docs/superpowers/plans/x-slice-1-a.md"];
+export const WIPE_MESSAGE = "chore(docs): wipe transient superpowers artifacts [skip ci]";
 
 /** The shape `readStack` returns, for code that only needs the chain. */
 export const STACK = {
@@ -24,16 +30,27 @@ export const STACK = {
 
 export type Heads = { feature: string; s1: string; s2first: string; s2: string; s3: string };
 
-/** Each branch's head, plus `s2first`. */
-export function buildStack(work: string): Heads {
+/** Each branch's head, plus `s2first`. With `docs`, the feature's first commit adds `DOCS`. */
+export function buildStack(work: string, { docs = false } = {}): Heads {
   sh(work, ["checkout", "--quiet", "main"]);
-  commit(work, FEATURE, { "f.txt": "f1\n" }, "feature: one");
+  const transient = docs ? Object.fromEntries(DOCS.map((d) => [d, `${d}\n`])) : {};
+  commit(work, FEATURE, { "f.txt": "f1\n", ...transient }, "feature: one");
   const feature = commit(work, FEATURE, { "f.txt": "f1\nf2\n" }, "feature: two");
   const s1 = commit(work, S1, { "s1.txt": "s1\n" }, "slice 1");
   const s2first = commit(work, S2, { "b.txt": "b1\n" }, "slice 2: one");
   const s2 = commit(work, S2, { "b2.txt": "b2\n" }, "slice 2: two");
   const s3 = commit(work, S3, { "c.txt": "c\n" }, "slice 3");
   return { feature, s1, s2first, s2, s3 };
+}
+
+/**
+ * The wipe branch as the wipe builder makes it: one `[skip ci]` commit on slice 3's current head
+ * that deletes `DOCS`, plus `extra` changes (a `null` deletes). Returns its SHA.
+ */
+export function buildWipe(work: string, extra: Record<string, string | null> = {}): string {
+  branchFrom(work, WIPE, `origin/${S3}`);
+  const deleted = Object.fromEntries(DOCS.map((d) => [d, null]));
+  return commit(work, WIPE, { ...deleted, ...extra }, WIPE_MESSAGE);
 }
 
 /** One unrelated commit on `main`. */

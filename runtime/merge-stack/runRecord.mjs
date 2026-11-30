@@ -20,6 +20,7 @@
 //   merges: { iid: number; head: string; commit: string | null; tree: string; ok: boolean;
 //     restored?: boolean }[];
 //   greens: string[];
+//   preWipe?: string | null;
 // }} RunRecord
 
 export const MARKER = "<!-- hitl:merge-stack run-record v1 -->";
@@ -39,6 +40,7 @@ export function newRecord(baseline, facts) {
     t0: null,
     merges: [],
     greens: [],
+    preWipe: null,
   };
 }
 

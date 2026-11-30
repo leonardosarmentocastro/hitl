@@ -3,7 +3,7 @@
 // `feat/x-slice-2` -> `feat/x-slice-1`, !13 `feat/x-slice-3` -> `feat/x-slice-2`. All open,
 // approved, out of Draft, with no wipe MR. `over` maps an iid to fields that replace the defaults.
 import type { FakeMr } from "./fakeClient";
-import { FEATURE, S1, S2, S3 } from "./stackRepo";
+import { FEATURE, S1, S2, S3, WIPE, WIPE_MESSAGE } from "./stackRepo";
 
 export const TABLE = [
   "## Slices",
@@ -32,3 +32,14 @@ export function threeSliceMrs(over: Partial<Record<number, Partial<FakeMr>>> = {
   ];
   return mrs.map((m) => ({ ...m, ...(over[m.iid] ?? {}) }));
 }
+
+/** The draft wipe MR !14 on `feat/x-wipe`, targeting the top slice's branch as hitl opens it. */
+export const wipeMr = (over: Partial<FakeMr> = {}): FakeMr => ({
+  iid: 14,
+  source_branch: WIPE,
+  target_branch: S3,
+  state: "opened",
+  draft: true,
+  title: `Draft: ${WIPE_MESSAGE}`,
+  ...over,
+});

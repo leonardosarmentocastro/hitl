@@ -170,6 +170,38 @@ describe("createGitlab against the fake server", () => {
     });
   });
 
+  it("markReady puts the current title without GitLab's draft prefix", async () => {
+    for (const [title, ready] of [
+      ["Draft: chore(docs): wipe", "chore(docs): wipe"],
+      ["[Draft] wipe", "wipe"],
+      ["(draft) wipe", "wipe"],
+      ["Draft - wipe", "wipe"],
+      ["Draft emails", "Draft emails"],
+    ]) {
+      fake.setState({
+        ...BASE,
+        mergeRequests: [
+          {
+            iid: 5,
+            source_branch: "b5",
+            target_branch: "main",
+            state: "opened",
+            title,
+            draft: true,
+          },
+        ],
+      });
+      await client().markReady(5);
+      const put = fake.requests().find((r) => r.method === "PUT");
+      expect(put?.path).toBe("/api/v4/projects/g%2Fr/merge_requests/5");
+      expect(put?.body).toEqual({ title: ready });
+    }
+    expect(fake.state().mergeRequests.find((m) => m.iid === 5)).toMatchObject({
+      title: "Draft emails",
+      draft: false,
+    });
+  });
+
   it("lists an MR's pipelines, newest first as GitLab sends them", async () => {
     const p = (id: number, status: string) => ({
       id,

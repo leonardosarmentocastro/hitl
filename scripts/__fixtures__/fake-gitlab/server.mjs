@@ -233,6 +233,10 @@ function handle(req, res, bodyText) {
       const b = body ?? {};
       if (b.description !== undefined) mr.description = b.description;
       if (b.target_branch !== undefined) mr.target_branch = b.target_branch;
+      if (b.title !== undefined) {
+        mr.title = b.title;
+        mr.draft = DRAFT_MARKER.test(b.title);
+      }
       if (b.add_labels !== undefined) {
         const labels = mr.labels ?? [];
         for (const l of String(b.add_labels).split(",").filter(Boolean)) {
