@@ -394,3 +394,32 @@ describe("/hitl:diff shows the release notes", () => {
     expect(text).not.toContain("one or two sentences from the plugin's release notes if present");
   });
 });
+
+describe("the implementer and the fixer get the session's tools and the obligations", () => {
+  const installed = renderAll(ROOT, THIS_REPO_CHOICES);
+  const plugin = renderPlugin(ROOT);
+  const bothForms = (agent: string): [string, string][] => [
+    ["installed", installed.get(`.claude/agents/${agent}.md`)?.content ?? ""],
+    ["plugin", plugin.get(`agents/${agent}.md`)?.content ?? ""],
+  ];
+  for (const a of ["implementer", "fixer"])
+    for (const [form, text] of bothForms(a))
+      it(`${a} (${form}) has the session's tools and the rule that bounds them`, () => {
+        expect(text.slice(0, text.indexOf("\n---", 4))).not.toMatch(/^tools:/m);
+        expect(text).toContain("only to build and measure this slice");
+        expect(text).toContain("No write through a connector");
+        expect(text).toContain("docs/superpowers/evidence/");
+        expect(text).toContain("absent on purpose");
+      });
+  for (const [form, text] of bothForms("implementer"))
+    it(`implementer (${form}) works toward the obligations and reports what it could not satisfy`, () => {
+      expect(text).toContain("Your measurements are scratch");
+      expect(text).toContain("unsatisfied: O<N> · <what> — <what blocks it>");
+    });
+  for (const [form, text] of bothForms("fixer"))
+    it(`fixer (${form}) answers a repair brief row by row`, () => {
+      expect(text).toContain("## The evidence repair pass");
+      expect(text).toContain("O<N> · <label> — fixed");
+      expect(text).toContain("O<N> · <label> — blocked: <reason>");
+    });
+});

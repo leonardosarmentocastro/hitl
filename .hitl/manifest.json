@@ -5,9 +5,9 @@
   "files": {
     ".claude/agents/adversarial-reviewer.md": "da453028f3bf587f4e2583ec2856abd04fa94a12c0ec12cf14442454abf3bf2a",
     ".claude/agents/evidence.md": "82686946c4bd6b0bc7bdce4f8b898827e45c273b5310edf340a9313dab7be17d",
-    ".claude/agents/fixer.md": "ad696a252733632ff0a8e0f1e05cb3259ff9da3d6bc495ebba5ffd5983422352",
+    ".claude/agents/fixer.md": "6b92a5ab2c01f6d44ef4df0cd74fa58d94c6b0cc8d8203996cd2ba3bbd366bb6",
     ".claude/agents/handover.md": "e055fdcdbe29a5de3a4e9881e5bdb33638e23b615d782c2c133cb47bbca42aa5",
-    ".claude/agents/implementer.md": "8a7b40f86d503313cac704ce85e7bc5a47b90c1ff542c22d5b4679ec4f7ddb6f",
+    ".claude/agents/implementer.md": "6b455b3227387d85c9aaa47525d18549dd308f4d3e2c65a297c0591c9fef6046",
     ".claude/agents/plan-reviewer.md": "5f8fbbf30a9671ae91e6a07c47ce6a66a44b45d89f2e200a3b592ae479923f97",
     ".claude/agents/security-reviewer.md": "3bf7dc29bb0b7427fd9e43340612f6dc6938856206999186457e804f25acb114",
     ".claude/agents/slice-reviewer.md": "4447cd8ba073f60e1053be8b6abc81664c2eb33e37c91fca575064a9e2ca08d3",
