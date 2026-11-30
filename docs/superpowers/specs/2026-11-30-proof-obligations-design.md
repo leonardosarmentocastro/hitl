@@ -168,9 +168,10 @@ PR. When it cannot satisfy something, its report names the obligation, what it c
 satisfy, and what blocks it ("the title sits inside a design-system component this repository
 cannot upgrade").
 
-**Open — the human decides:** whether the implementer and the fixer get every tool the session
-has, as the evidence agent does, so that they can measure with a browser or a design tool
-(see § Open question).
+The implementer and the fixer lose their fixed tool lists, as the evidence agent does, so that
+they can measure with a browser or a design tool. Their instructions forbid using a tool for
+anything but building and measuring the slice — no writes through a connector — and nothing
+enforces that beyond the instruction; they can already run any shell command.
 
 ### 8. The `evidence` agent measures the final code
 
@@ -381,6 +382,9 @@ How the evidence agent reaches its tools was the open choice.
   every failing row by its label makes the reasons exact. It costs a fixer run on a slice whose
   failures were all already explained. (Changes the grill's "only rows nobody explained";
   proposed to the human, open to correction.)
+- **The implementer and the fixer get every tool the session has** (the human's choice).
+  Without it the implementer cannot measure a design match, so it cannot loop toward it.
+  Declined: keeping them on files and shell commands only.
 - **Kinds are resolved by a script, not read by an agent**, so the tools check before the
   first slice cannot miss an entry.
 - **Tools checked for the whole stack, once, up front.**
@@ -409,19 +413,6 @@ Calls made while writing this, open to correction:
 - The 40-row and five-line limits in the PR body.
 - Restacked slices get new links, not new measurements.
 - A spec reviewed before this feature, with no section, counts as `none`.
-
-## Open question
-
-Do the implementer and the fixer get every tool the session has?
-
-- **Yes:** the implementer can measure and loop toward a design reference, the point of the
-  design-match case. They could also reach connectors with side effects; their instructions
-  forbid it and nothing enforces it. They can already run any shell command.
-- **No:** no new access, but in the design-match case the implementer cannot measure, so it
-  cannot converge, and every mismatch lands in the single repair pass, where the fixer cannot
-  measure either.
-
-Recommended: yes.
 
 ## Unknowns to settle in the first slice that opens a real PR with images
 
