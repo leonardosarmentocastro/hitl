@@ -1,6 +1,7 @@
 # `/hitl:merge-stack`: merge a hitl stack on GitLab, bottom up
 
 **Review mode:** elaborate
+**Ticket:** none
 
 ## Why
 
