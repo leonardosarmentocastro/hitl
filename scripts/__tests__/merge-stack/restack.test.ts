@@ -262,6 +262,24 @@ describe("restack", () => {
     expect(record.writes).toEqual([]);
   });
 
+  it("a dropped commit that renamed a file is named", async () => {
+    const heads = buildStack(work);
+    const renamed = commit(work, S2, { "b2.txt": null, "b3.txt": "b2\n" }, "slice 2: rename");
+    branchFrom(work, S3, renamed);
+    commit(work, S3, { "c.txt": "c\n" }, "slice 3");
+    const record = start();
+    branchFrom(work, S2, heads.s2);
+    git(dir as string, ["fetch", "--quiet", "origin"]);
+
+    const res = await restackAll(dir, STACK, record);
+
+    expect(res).toEqual({
+      kind: "dropped",
+      branch: S2,
+      commits: [{ sha: renamed, subject: "slice 2: rename" }],
+    });
+  });
+
   it("acceptDrop re-baselines and records the commits", async () => {
     // The operator rebuilt slice 1 by hand as one commit, resolving a conflict with main.
     const heads = buildStack(work);

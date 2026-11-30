@@ -4,6 +4,8 @@
 // over a zero-context diff. Zero context, because a plain diff carries the lines around each
 // change, so a clean rebase next to new base work would read as lost work; patch-id ignores line
 // numbers. `perCommitPatchIds` is the same, one id per commit, so a dropped commit can be named.
+// Both diff with the same pinned settings (no rename detection, the default algorithm), so a
+// fingerprint and a commit's patch-id agree with each other and never depend on local git config.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,6 +34,9 @@ export function git(dir, args, { allowFail = false, input } = {}) {
   return out;
 }
 
+/** The diff options every fingerprint and patch-id uses. */
+const DIFF = ["-U0", "--no-color", "--no-renames", "--diff-algorithm=myers"];
+
 const line = (dir, args) => git(dir, args).stdout.trim();
 
 export const treeOf = (dir, ref) => line(dir, ["rev-parse", `${ref}^{tree}`]);
@@ -41,7 +46,7 @@ export const headOf = (dir, ref) => line(dir, ["rev-parse", `${ref}^{commit}`]);
 export const forkPoint = (dir, head, parentHead) => line(dir, ["merge-base", head, parentHead]);
 
 export function fingerprint(dir, from, to) {
-  const diff = git(dir, ["diff", "-U0", "--no-color", from, to]).stdout;
+  const diff = git(dir, ["diff", ...DIFF, from, to]).stdout;
   if (diff === "") return "";
   const id = git(dir, ["patch-id", "--stable"], { input: diff }).stdout;
   return id.trim().split(/\s+/)[0] ?? "";
@@ -58,9 +63,7 @@ export function perCommitPatchIds(dir, fork, head) {
     "--reverse",
     "--no-merges",
     "-p",
-    "-U0",
-    "--no-color",
-    "--no-renames",
+    ...DIFF,
     "--format=commit %H",
     `${fork}..${head}`,
   ]).stdout;
