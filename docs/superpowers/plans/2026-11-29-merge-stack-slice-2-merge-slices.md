@@ -4,7 +4,7 @@
 
 **Owns:** merging every slice into the feature branch, bottom up: a run record on the umbrella, the restack on the base with its patch-id checks, the per-slice loop (green, merge, tree check, restack and retarget the next), resume, and a hand-over on red or conflict.
 
-**Reviewed:** round 1 (2026-11-29).
+**Reviewed:** round 1 (2026-11-29) · round 2 (2026-11-29).
 
 **Goal:** `/hitl:merge-stack !42` merges every slice of a clean stack into the feature branch, surviving a crash, and stops with a named reason on anything it cannot settle.
 
@@ -99,7 +99,7 @@
 - Produces: `mergeSlice(ctx, { iid, sha }) → { kind: "merged", commit, tree, ok } | { kind: "refused", message }`. `ok` means the feature branch's tree equals the slice head's tree.
 - Produces: `retargetNext(ctx, nextMr, feature, record) → boolean`. It retargets when `nextMr.target !== feature`, pushes a `retarget` write, and returns whether it wrote.
 
-- [ ] **Step 1: Write the failing tests**:
+- [ ] **Step 1: Write the failing tests** by porting the original `mergeSlice.test.mjs`, including `waits out GitLab's mergeability check` (`merge_status: checking`). Add:
   - `merges with sha and squash`.
   - `retries a 405 while mergeable, then merges`: the fake answers 405 twice, then 200.
   - `hands over after 3 refusals with GitLab's message`.
@@ -123,7 +123,7 @@
 - Produces: `waitForPipeline(gitlab, iid, sha, { intervalMs = 30000, windowMs = 540000 }) → { status: "success" | "red" | "still-running", pipelineId }`.
 - Produces: `waitStep(...)`, which gives `{ kind: "pipeline", status, message }`. `still-running` says `Still running on !<iid> (<sha8>); run next.`
 
-- [ ] **Step 1: Write the failing tests** by porting the original `next.test.ts` cases except the fixing and umbrella ones. Add:
+- [ ] **Step 1: Write the failing tests** by porting the original `next.test.mjs` cases except the fixing and umbrella ones. The port must include `a slice that lands with different contents hands over` (the tree check) and `a push during the restack is a lease hand-over`. Add:
   - `a red pipeline is a hand-over in this slice`.
   - `a conflict on restack is a hand-over in this slice`.
   - `a canceled or skipped slice pipeline is a hand-over`.
@@ -138,5 +138,7 @@
   - On `wait`, run `wait` with the Bash tool's `run_in_background`, say in one line what is waited on, and end the turn. Whatever the result says, call `next` again.
   - On `handover`, print the message and stop. When the hand-over names dropped commits, tell the operator that re-running with `--accept-drop` adopts their push.
   - Never chain `sleep` with a command.
+  - A CLI exit of 1 or 2 with no JSON step (for example a GitLab 5xx: `api` exits 2) is a hand-over. Print the stderr line and say that re-running `/hitl:merge-stack` resumes the run.
+  - A `--dry-run` while a run record exists prints `A run is in progress (record on !<N>)`, lists the writes already recorded, and plans only what remains. Test: `cli.test.ts` `dry run during a run lists recorded writes and plans the rest`.
 - [ ] **Step 4: Run the gates**: `pnpm test` and `pnpm format:check`. Expected: green.
 - [ ] **Step 5: Commit** `feat(merge-stack): merge every slice bottom up`.

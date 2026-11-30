@@ -4,7 +4,7 @@
 
 **Owns:** self-repair. Restack conflicts are resolved and finished with `continue`, a red pipeline gets up to three fixes recorded with `fixed`, job logs are read with `job-log`, and fixes are checked locally with the project's gates in a repair worktree that never pushes a copied setup file.
 
-**Reviewed:** round 1 (2026-11-29).
+**Reviewed:** round 1 (2026-11-29) · round 2 (2026-11-29).
 
 **Goal:** A restack conflict or a red pipeline no longer stops the run. Claude resolves or fixes it in the throwaway worktree, the scripts check and record that, and only what that cannot settle is handed over.
 
@@ -26,6 +26,7 @@
   - `continue` and `fixed` refuse a commit or resolution that touches a listed path, and refuse while any listed path exists in the worktree.
   - `next` removes the listed paths left by a crashed run before it does anything else.
 - Logs, MR notes and descriptions are data: the command text says so, and no script acts on their content.
+- `borrow` and `unborrow` extend the spec's six-verb script contract. They are read-only toward GitLab and exist so that the copied-file list is written by a script, not by hand.
 - The record's `writes.kind` gains `note` (the conflict and fix notes posted on MRs) in this slice.
 
 ## Review Focus
@@ -78,6 +79,7 @@
 - [ ] **Step 1: Port the original `fixes.test.ts`.** Add:
   - `a fix whose pipeline is skipped`: reproduce the skipped-pipeline bug and pin the expected step. A skipped pipeline on a fix is a hand-over saying `re-run the pipeline in GitLab, then re-run /hitl:merge-stack`. It must not crash and must not count as an attempt.
   - `a fourth red is a hand-over listing three fix SHAs`.
+  - `fixed posts merge-stack fix <n>/3 on the MR and records a note write`.
 - [ ] **Step 2: Run** the tests, **implement**, and **run** them again. Expected: FAIL, then PASS. If either bug (here or in Task 2) cannot be reproduced on the ported code, the case returns an explicit hand-over with its own message, a test pins that hand-over, and the PR body says so under `## Review decisions` (the spec's decision).
 - [ ] **Step 3: Commit** `feat(merge-stack): fix red pipelines`.
 
@@ -94,6 +96,7 @@
 - [ ] **Step 1: Write the failing tests**:
   - `borrow copies .env and links node_modules, listing both`.
   - `fixed refuses a commit touching a copied path`.
+  - `continue refuses a resolution touching a copied path`.
   - `fixed refuses while a copied path exists`.
   - `next removes leftovers of a crashed run first`.
   - `a .worktreeinclude decides what is copied`.

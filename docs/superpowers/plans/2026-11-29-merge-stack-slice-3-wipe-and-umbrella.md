@@ -4,7 +4,7 @@
 
 **Owns:** finishing a run. This slice merges the wipe MR (its one commit carried over, marked ready, docs-only checked), gates and merges the umbrella into the base, runs the final check, and posts the proof, with the notification on done, failed and hand-over.
 
-**Reviewed:** round 1 (2026-11-29).
+**Reviewed:** round 1 (2026-11-29) · round 2 (2026-11-29).
 
 **Goal:** After the last slice merges, the run merges the wipe MR and the umbrella. It then prints, and posts on the umbrella, a proof that ends in `done`, `done with explanation` or `failed`.
 
@@ -21,7 +21,7 @@
 - The umbrella gate, which is the operator's call:
   - Before the wipe merges, the umbrella's pipeline must be green on the feature head.
   - After the wipe merges, that green stands only if `git diff --name-only <pre-wipe head> <feature head>` lists only paths under `docs/superpowers/`. Anything else is a hand-over.
-- A feature branch rebased onto a moved base needs a fresh umbrella pipeline. Forwarded from spec review: GitLab gives a `[skip ci]` head a `skipped` pipeline, not none. So on this rebased head only, no pipeline or a `skipped` one for its SHA 2 minutes after the push counts as "none", and the command creates one with `POST /projects/:p/merge_requests/:iid/pipelines`, recorded as a `create-pipeline` write. A created pipeline that is itself skipped is a hand-over: `Hand over: GitLab skipped the pipeline created for <sha8> on !<N>; start one in GitLab, then re-run.` In the fake, that endpoint is marked as an assumption not seen in a real response.
+- A feature branch rebased onto a moved base needs a fresh umbrella pipeline. Forwarded from spec review: GitLab gives a `[skip ci]` head a `skipped` pipeline, not none. So on this rebased head only, no pipeline or a `skipped` one for its SHA 2 minutes after the push counts as "none", and the command creates a branch pipeline with `POST /projects/:p/pipeline?ref=<feature branch>` (`[skip ci]` does not apply to it, and it needs no merge-request pipeline config), using `api(..., { allow: [400] })`. A 400 is a hand-over naming GitLab's message. The new pipeline is recorded as a `create-pipeline` write. When several pipelines exist for one SHA, the newest one gates. A created pipeline that is itself skipped is a hand-over: `Hand over: GitLab skipped the pipeline created for <sha8> on !<N>; start one in GitLab, then re-run.` In the fake, that endpoint is marked as an assumption not seen in a real response.
 - The record's `writes.kind` gains `create-pipeline` in this slice.
 - Notifications are sent from the command text with Claude's `PushNotification` tool (load it with ToolSearch `select:PushNotification`). If it is unavailable or the send fails, the terminal message is enough: never retry it.
 
@@ -70,7 +70,7 @@
 
 **Files:**
 - Create: `runtime/merge-stack/umbrella.mjs`, `runtime/merge-stack/finalCheck.mjs`, both ports.
-- Modify: `runtime/merge-stack/next.mjs` (after the slices: umbrella pipeline green on the pre-wipe head → `wipeStep` → umbrella gate → merge → final check), `runtime/merge-stack/proof.mjs` (final-check lines), `runtime/merge-stack/gitlab.mjs` (`createMrPipeline(iid)`)
+- Modify: `runtime/merge-stack/next.mjs` (after the slices: umbrella pipeline green on the pre-wipe head → `wipeStep` → umbrella gate → merge → final check), `runtime/merge-stack/proof.mjs` (final-check lines), `runtime/merge-stack/gitlab.mjs` (`createPipeline(ref) → { status, json }`)
 - Test: `scripts/__tests__/merge-stack/umbrella.test.ts`, `finalCheck.test.ts`
 
 **Interfaces:**
@@ -85,6 +85,8 @@
   - `a base that moved: rebase, fingerprint check, then a fresh pipeline is created when none appears in 2 minutes`.
   - `a rebased feature head whose commit says [skip ci] and whose pipeline is skipped gets a created pipeline`: the fake returns a `skipped` pipeline for the pushed SHA.
   - `a created pipeline that is skipped too is a hand-over`.
+  - `GitLab refusing to create the pipeline (400 "No stages / jobs") is a hand-over naming its message`.
+  - `with two pipelines for one SHA, the newest gates`.
   - `a lost file gives failed, naming the file and the merge commit to revert`.
 - [ ] **Step 2: Run** the tests, **implement**, and **run** them again. Expected: FAIL, then PASS.
 - [ ] **Step 3: Commit** `feat(merge-stack): merge the umbrella with a final check`.
@@ -98,7 +100,7 @@
 - [ ] **Step 1: Add the done, failed and notification sections to the command.**
   - `done`: print the message in full (it is the proof) and notify `merge-stack: !<N> merged into <base> — proof on the MR`.
   - `failed`: print the message, notify `merge-stack FAILED its final check on !<N> — see the session`, and never revert.
-  - On a hand-over, notify `merge-stack needs you: <first line>`.
+  - On a hand-over, notify `merge-stack needs you: <first line>`. A CLI exit of 1 or 2 with no JSON step counts as a hand-over too: notify `merge-stack needs you: <the stderr line>`.
 
   Port the wording from the original SKILL.md's `done`, `failed` and Notify sections.
 - [ ] **Step 2: Dry run** by the fixture procedure. Expected: the plan names the wipe merge before the umbrella merge.

@@ -4,7 +4,7 @@
 
 **Owns:** reading and validating a hitl stack on GitLab — `/hitl:merge-stack <url|!N> [--dry-run]` reads the umbrella, its slices, the wipe MR and the project facts, and prints the plan or the reason it cannot run, writing nothing.
 
-**Reviewed:** round 1 (2026-11-29).
+**Reviewed:** round 1 (2026-11-29) · round 2 (2026-11-29).
 
 **Goal:** The operator types `/hitl:merge-stack !42 --dry-run` in a plugin-mode GitLab repository and sees either the merge plan (slices, what is merged, the writes a run would make) or one precise reason it cannot run.
 
@@ -17,6 +17,8 @@
 ## Global Constraints
 
 - Plugin-only: no file under `templates/`, nothing added to `pluginFiles()`; `runtime/merge-stack/` and `commands/merge-stack.md` are hand-written like `runtime/context.mjs` and `commands/cleanup.md`.
+- Forwarded item 1, closed: `plugin-drift.test.ts` covers only `pluginFiles()`, `old-paths.test.ts` picks up the new command by itself, and `scripts/release.mjs` has no file list (a `feat/` branch gives a minor release). No wiring is needed.
+- The wipe MR is found with the command's own `listMrs` (exact `source_branch`, `state: all`), not the PR shim's `list`. The shim filters by prefix and runs as a separate process; the command needs exact-head lookups inside the same client.
 - Scripts run on Node 20+ (the plugin's prerequisite): no API newer than Node 20.
 - Zero dependencies. The token goes only in the `PRIVATE-TOKEN` header (via `api`), only to the API base `resolveHost` resolved; never printed on stdout or stderr.
 - Every CLI call prints exactly one JSON object and a newline on stdout, exit 0, when it produced a step; every step has `kind` and `message`. Usage error or crash: one line on stderr, exit 1. A GitLab failure from `api`: exit 2 (its existing behaviour).
@@ -141,7 +143,7 @@
 
 - [ ] **Step 1: Write `commands/merge-stack.md`**:
   - Frontmatter: `description: Merge a hitl stack on GitLab bottom up: slices into the feature branch, then the wipe MR, then the umbrella, with a proof nothing was lost. Usage: /hitl:merge-stack <umbrella MR URL | !N> [--dry-run]`, `argument-hint: <umbrella MR URL | !N> [--dry-run]`.
-  - Body, the context step first: `node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${CLAUDE_PLUGIN_ROOT}" --require no-install,host,gates --format brief`, with the `installed`/`no-backend`/`no-gates` handling copied from `commands/umbrella-pr.md`.
+  - Body, the context step first: `node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${CLAUDE_PLUGIN_ROOT}" --require no-install,host,gates --format brief`, with the `no-backend`/`no-gates` handling copied from `commands/umbrella-pr.md`. For `installed`, print exactly `/hitl:merge-stack runs only where hitl is not installed: this repository has no merge-stack command of its own.` and stop.
   - A host that is not `gitlab`: print exactly `/hitl:merge-stack is for GitLab: on GitHub a stack merges in one click.` and stop.
   - Empty `GITLAB_TOKEN`: the brainstorming command's token message.
   - Then run `preflight <arg> --dry-run` and act on `plan` / `pause-drafts` / `handover`, as in the original SKILL.md's dry-run section. Without `--dry-run` this slice prints `Running a merge is not available yet: only --dry-run.` and stops; slice 2 replaces that line.
