@@ -209,6 +209,9 @@ Settled after the builder check; these are the design's calls, not the operator'
   is a hand-over (nothing failed to fix), except on the wipe MR; `manual` or no pipeline waits, and
   60 minutes after the push is a hand-over. The umbrella after the wipe is the one other exception
   (operator's call): its pre-wipe green counts if the wipe touched only `docs/superpowers/`.
+- **Bubbled up from plan review (round 1)** — the feature head rebased at step 4 is a third
+  exception: a `skipped` pipeline on it (GitLab's answer to a `[skip ci]` head) counts as none, and
+  the command creates a pipeline for it; a created pipeline that is skipped too is a hand-over.
 - **The two `continue` bugs** (skipped pipeline, deleted file) are discovery work in slice 4: the
   plan reconstructs them from the original code and its tests; one that cannot be reproduced is
   handled as an explicit hand-over with its own message, and said so in the PR.

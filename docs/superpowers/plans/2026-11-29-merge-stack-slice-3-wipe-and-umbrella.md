@@ -4,6 +4,8 @@
 
 **Owns:** finishing a run. This slice merges the wipe MR (its one commit carried over, marked ready, docs-only checked), gates and merges the umbrella into the base, runs the final check, and posts the proof, with the notification on done, failed and hand-over.
 
+**Reviewed:** round 1 (2026-11-29).
+
 **Goal:** After the last slice merges, the run merges the wipe MR and the umbrella. It then prints, and posts on the umbrella, a proof that ends in `done`, `done with explanation` or `failed`.
 
 **Architecture:** Two modules: `wipe.mjs`, which is new, and `umbrella.mjs`, ported from the original along with `finalCheck.mjs`. `next` calls them in place of slice 2's `done-slices` step.
@@ -19,7 +21,8 @@
 - The umbrella gate, which is the operator's call:
   - Before the wipe merges, the umbrella's pipeline must be green on the feature head.
   - After the wipe merges, that green stands only if `git diff --name-only <pre-wipe head> <feature head>` lists only paths under `docs/superpowers/`. Anything else is a hand-over.
-- A feature branch rebased onto a moved base needs a fresh umbrella pipeline. Forwarded from spec review: if none exists for the new head 2 minutes after the push, the command creates one with `POST /projects/:p/merge_requests/:iid/pipelines`. In the fake, that endpoint is marked as an assumption not seen in a real response.
+- A feature branch rebased onto a moved base needs a fresh umbrella pipeline. Forwarded from spec review: GitLab gives a `[skip ci]` head a `skipped` pipeline, not none. So on this rebased head only, no pipeline or a `skipped` one for its SHA 2 minutes after the push counts as "none", and the command creates one with `POST /projects/:p/merge_requests/:iid/pipelines`, recorded as a `create-pipeline` write. A created pipeline that is itself skipped is a hand-over: `Hand over: GitLab skipped the pipeline created for <sha8> on !<N>; start one in GitLab, then re-run.` In the fake, that endpoint is marked as an assumption not seen in a real response.
+- The record's `writes.kind` gains `create-pipeline` in this slice.
 - Notifications are sent from the command text with Claude's `PushNotification` tool (load it with ToolSearch `select:PushNotification`). If it is unavailable or the send fails, the terminal message is enough: never retry it.
 
 ## Review Focus
@@ -59,7 +62,7 @@
   - `hands over when a docs file is left`.
   - `marks the wipe ready and records it`.
   - `skips an already merged wipe`.
-  - `waits for no pipeline`.
+  - `a wipe with a skipped or absent pipeline merges without a wait step`.
 - [ ] **Step 2: Run** the tests, **implement**, and **run** them again. Expected: FAIL, then PASS.
 - [ ] **Step 3: Commit** `feat(merge-stack): merge the wipe MR`.
 
@@ -80,6 +83,8 @@
   - `a wipe that changed code outside docs is a hand-over at the gate`.
   - `no wipe MR: the umbrella's own pipeline gates`.
   - `a base that moved: rebase, fingerprint check, then a fresh pipeline is created when none appears in 2 minutes`.
+  - `a rebased feature head whose commit says [skip ci] and whose pipeline is skipped gets a created pipeline`: the fake returns a `skipped` pipeline for the pushed SHA.
+  - `a created pipeline that is skipped too is a hand-over`.
   - `a lost file gives failed, naming the file and the merge commit to revert`.
 - [ ] **Step 2: Run** the tests, **implement**, and **run** them again. Expected: FAIL, then PASS.
 - [ ] **Step 3: Commit** `feat(merge-stack): merge the umbrella with a final check`.

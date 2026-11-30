@@ -4,6 +4,8 @@
 
 **Owns:** reading and validating a hitl stack on GitLab — `/hitl:merge-stack <url|!N> [--dry-run]` reads the umbrella, its slices, the wipe MR and the project facts, and prints the plan or the reason it cannot run, writing nothing.
 
+**Reviewed:** round 1 (2026-11-29).
+
 **Goal:** The operator types `/hitl:merge-stack !42 --dry-run` in a plugin-mode GitLab repository and sees either the merge plan (slices, what is merged, the writes a run would make) or one precise reason it cannot run.
 
 **Architecture:** A dependency-free Node CLI under `runtime/merge-stack/` (ported from the operator's original at `/home/dev/Downloads/merge-stack-for-hitl/code/scripts/merge-stack/`, read it as a reference, never import from it) prints one JSON step per call; `commands/merge-stack.md` drives it. GitLab is reached through the plugin's own `runtime/pr/gitlab.mjs` (`api`, `paged`) and `runtime/pr/host.mjs` (`resolveHost`). Logic modules take an injected `gitlab` client so tests run in-process against a fake; the real client is tested over HTTP against the existing fake server.
@@ -38,7 +40,7 @@
 
 **Files:**
 - Create: `runtime/merge-stack/gitlab.mjs`
-- Modify: `scripts/__fixtures__/fake-gitlab/server.mjs` (add `GET /projects/:p` project record, `GET /projects/:p/protected_branches`, `GET /projects/:p/approvals` with an optional `403`, and notes list `GET .../merge_requests/:iid/notes`)
+- Modify: `scripts/__fixtures__/fake-gitlab/server.mjs` (the existing `GET .../merge_requests/:iid/approvals` route also returns `approved` from state, keeping `approved_by` for the PR shim's tests; add `GET /projects/:p` project record, `GET /projects/:p/protected_branches`, `GET /projects/:p/approvals` with an optional `403`, and notes list `GET .../merge_requests/:iid/notes`)
 - Modify: `scripts/__tests__/helpers/gitlab.ts` (`GitlabState` gains `project?: Record<string, unknown>`, `protectedBranches?`, `projectApprovals?: Record<string, unknown> | "forbidden"`, `notes?: Record<string, Record<string, unknown>[]>`)
 - Test: `scripts/__tests__/merge-stack/gitlab.test.ts`
 
@@ -130,7 +132,8 @@
 **Files:**
 - Create: `commands/merge-stack.md`
 - Modify: `README.md` (one `/hitl:merge-stack` bullet next to `/hitl:cleanup`, saying it merges a stack on GitLab bottom up)
-- Create: `scripts/__fixtures__/merge-stack/dry-run.md`. It holds the manual dry-run procedure: start the fake server with `scripts/__fixtures__/merge-stack/stack.json`, make a repo whose origin is the fake, export `GITLAB_URL`/`GITLAB_TOKEN`, run `/hitl:merge-stack !3 --dry-run`. It lives here and not under `.claude/fixtures/`, because `.claude/fixtures/` is rendered from `templates/` and this command is plugin-only.
+- Modify: `commands/help.md` (add `/hitl:merge-stack` to the hand-written "Plugin commands:" line)
+- Create: `scripts/__fixtures__/merge-stack/dry-run.md`. It holds the manual dry-run procedure: start the fake server with `scripts/__fixtures__/merge-stack/stack.json`, make a repo whose origin is the fake, export `GITLAB_URL`/`GITLAB_TOKEN`, seed the project's gates first with `node runtime/memory.mjs write --repo <fixture repo> --name gates --type gates …` (the command the doctrine's *Confirming gates* gives, with "this repository has no gates"), then run `/hitl:merge-stack !3 --dry-run`. It lives here and not under `.claude/fixtures/`, because `.claude/fixtures/` is rendered from `templates/` and this command is plugin-only.
 - Create: `scripts/__fixtures__/merge-stack/stack.json`
 
 **Interfaces:**

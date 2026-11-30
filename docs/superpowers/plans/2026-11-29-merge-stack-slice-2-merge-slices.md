@@ -4,6 +4,8 @@
 
 **Owns:** merging every slice into the feature branch, bottom up: a run record on the umbrella, the restack on the base with its patch-id checks, the per-slice loop (green, merge, tree check, restack and retarget the next), resume, and a hand-over on red or conflict.
 
+**Reviewed:** round 1 (2026-11-29).
+
 **Goal:** `/hitl:merge-stack !42` merges every slice of a clean stack into the feature branch, surviving a crash, and stops with a named reason on anything it cannot settle.
 
 **Architecture:** `next` is a state machine with no local state, ported from the original `next.mjs`. Each call reads the stack (slice 1's `readStack`) and the run record note, makes writes until it must wait or hand over, and returns one step. Git work happens in a throwaway worktree under the OS temp directory. Fixing is not in this slice: `red` and `conflict` are hand-overs here.
