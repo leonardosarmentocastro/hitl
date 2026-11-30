@@ -12,7 +12,7 @@
 
 **Owns:** Every proof obligation is assigned to exactly one slice plan, checked at the plan gate.
 **Proves:** none
-**Reviewed:** round 1 (2026-11-30).
+**Reviewed:** round 1 (2026-11-30) · round 2 (2026-11-30).
 
 ## Global Constraints
 
@@ -121,6 +121,10 @@ describe("evidence check", () => {
     const a = plan("**Proves:** O1, O9");
     expectRefused(run([spec(ob(1))], [a]), [`evidence: ${a}: proves O9, which no spec declares`]);
   });
+  it("refuses an id when every spec says none", () => {
+    const a = plan("**Proves:** O1");
+    expectRefused(run([spec(NONE)], [a]), [`evidence: ${a}: proves O1, which no spec declares`]);
+  });
   it("reports every reason, one line each", () => {
     const a = plan("**Proves:** O9");
     expectRefused(run([spec(ob(1))], [a]), [`evidence: ${a}: proves O9, which no spec declares`, "evidence: O1: no plan proves it"]);
@@ -147,12 +151,12 @@ Expected: FAIL — every test exits 2 with slice 1's unknown-subcommand line (M1
 
 - [ ] **Step 3: Implement `readProves(planPath)` and `check(specPaths, planPaths)` in `templates/scripts/evidence.mjs` and dispatch `check`**
 
-Signatures and return shapes as in Interfaces. In this task `readProves` accepts exactly `**Proves:** none` or `**Proves:** O<N>(, O<N>)*` on a header-block line and returns `ids: null` otherwise-absent; R4–R6 arrive in Task 2. Argument parsing is slice 1's `readArgs` with `--specs` and `--plans` as list options; either list empty, a positional argument or an unknown option → R8.
+Signatures and return shapes as in Interfaces. In this task `readProves` accepts exactly `**Proves:** none` or `**Proves:** O<N>(, O<N>)*` on a header-block line and returns `ids: null` otherwise-absent; R4–R6 arrive in Task 2. Until then a plan without a readable line (`ids: null`) is a plan that proves nothing: `check` prints `<plan>\tnone` for it and judges the assignment as if the line said `none`, so R1 follows for an id no other plan proves. Task 2 replaces exactly that with `planProves`. Argument parsing is slice 1's `readArgs` with `--specs` and `--plans` as list options; either list empty, a positional argument or an unknown option → R8.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
 Run: `pnpm test evidence-check`
-Expected: PASS (9 tests).
+Expected: PASS (10 tests).
 
 - [ ] **Step 5: Refresh, run the gates, commit**
 
@@ -184,6 +188,8 @@ it("refuses a plan without the line when a spec has obligations", () => {
     `evidence: ${a}: no '**Proves:**' line in its header block — add '**Proves:** none' or the ids this slice proves`,
   ]); // one line: R1 for O1 is not added while a plan's line is unread
 });
+// a pin, not a red-green cycle: it passes on arrival (Task 1 already reads a plan without the line as proving nothing)
+// and holds the "every spec says none" half of the rule once planProves owns it
 it("reads a plan without the line as none when every spec says none", () => {
   const a = plan(""), b = plan("**Proves:** none");
   expectOk(run([spec(NONE), spec(NONE)], [a, b]), [`${a}\tnone`, `${b}\tnone`]);
@@ -191,10 +197,6 @@ it("reads a plan without the line as none when every spec says none", () => {
 it("refuses a plan without the line when only one of two specs says none", () => {
   const a = plan(""), b = plan("**Proves:** O1");
   expectRefused(run([spec(NONE), spec(ob(1))], [a, b]), [`evidence: ${a}: no '**Proves:**' line in its header block`]);
-});
-it("refuses an id when every spec says none", () => {
-  const a = plan("**Proves:** O1");
-  expectRefused(run([spec(NONE)], [a]), [`evidence: ${a}: proves O1, which no spec declares`]);
 });
 it("does not count a line quoted below the first ##", () => {
   const quoted = plan("", "**Proves:** O1");
@@ -221,7 +223,7 @@ it("refuses two lines in one header block", () => {
 - [ ] **Step 2: Run each new test and see it fail before its change**
 
 Run: `pnpm test evidence-check`
-Expected: FAIL — the new test only (wrong exit, or a missing R4/R5/R6 line).
+Expected: FAIL — the new test only (wrong exit, or a missing R4/R5/R6 line). One test is the exception, marked in Step 1: "reads a plan without the line as none when every spec says none" passes on arrival, because Task 1 reads such a plan as proving nothing whatever the specs say; it is kept as a pin and no failure is invented for it. ("refuses an id when every spec says none" is R3, which Task 1 already prints: it is Task 1's test.)
 
 - [ ] **Step 3: Extend `readProves(planPath): { ids: string[] | null; errors: string[] }`, add `planProves(planPath, everySpecNone)` and call it from `check`, in `templates/scripts/evidence.mjs`**
 

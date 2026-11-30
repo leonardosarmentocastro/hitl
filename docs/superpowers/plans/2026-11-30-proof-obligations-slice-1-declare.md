@@ -12,7 +12,7 @@
 
 **Owns:** A spec declares proof obligations and the spec gate checks them.
 **Proves:** none
-**Reviewed:** round 1 (2026-11-30).
+**Reviewed:** round 1 (2026-11-30) · round 2 (2026-11-30).
 
 ## Global Constraints
 
@@ -57,7 +57,7 @@ Each is pinned by a named test in the task that owns the parser.
 - Test: `scripts/__tests__/evidence-list.test.ts` (style of `scripts/__tests__/review-mode.test.ts:1-35`)
 
 **Interfaces:**
-- Produces (functions inside the script, reused by later subcommands): `readLines(path: string): string[]` (drops `\r` and trailing spaces); `sectionsOf(lines: string[], heading: string): { start: number; body: string[] }[]` (fence-aware; `body` has fenced lines blanked); `parseSpec(path: string): { path: string; none: boolean; obligations: Obligation[]; errors: string[] }`; `main(argv: string[]): never`. A generic option reader `readArgs(argv: string[], spec: { single: string[]; lists: string[] })`: a `single` option is a `--name value` pair (repeatable); a `lists` option takes every argument up to the next argument starting `--` (later subcommands declare `--specs` and `--plans` so); the rest is positional; an option the subcommand does not know, or one without a value, is that subcommand's usage error.
+- Produces (functions inside the script, reused by later subcommands): `readLines(path: string): string[]` (drops `\r` and trailing spaces); `sectionsOf(lines: string[], heading: string): { start: number; body: string[] }[]` (fence-aware; `body` has fenced lines blanked); `parseSpec(path: string): { path: string; none: boolean; obligations: Obligation[]; errors: string[] }`; `main(argv: string[]): never`. A generic option reader `readArgs(argv: string[], spec: { single: string[]; lists: string[]; flags: string[] })`: a `single` option is a `--name value` pair (repeatable); a `lists` option takes every argument up to the next argument starting `--` (later subcommands declare `--specs` and `--plans` so); a `flags` option takes no value — it is present or absent, and the argument after it is read on its own (`list` declares none; slice 3's `render --needs-you` is the first, so the form is first exercised there); the rest is positional. An option the subcommand does not know, or a `single` option without a value — it is the last argument, or the next argument starts with `--` — is that subcommand's usage error. An empty string is a value (`--name ""`), never a missing one: what it means is the subcommand's to refuse. Pinned in Task 3 ("a single option needs a value; an empty string is one"), the first task with a `single` option.
 - Messages (exact; `<spec>` is the path as given on the command line):
   - M1 `evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...`
   - M2 `evidence: <spec>: no such file`
@@ -278,6 +278,13 @@ it("reads kinds from evidence-kind facts written by the memory module, and no ot
 it("refuses both kinds options together", () => {
   expectRefused(list("--kinds-file", "a", "--kinds-dir", "b", spec(NONE)), "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...");
 });
+it("a single option needs a value; an empty string is one", () => {
+  const usage = "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
+  expectRefused(list(byKind(), "--kinds-file"), usage); // the last argument
+  expectRefused(list("--kinds-file", "--kinds-dir", "b", byKind()), usage); // the next argument is an option, not a value
+  // "" is a value: a directory that does not exist, so no kinds — a refusal of the subcommand's, not a usage error
+  expectRefused(list("--kinds-dir", "", byKind()), expect.stringContaining("O1: kind 'figma-match' is not defined in"));
+});
 
 // memory.test.ts — replaces "knows four fact types"
 it("knows five fact types", () => {
@@ -451,7 +458,7 @@ Run both test files → FAIL.
 - New `### Proof obligations` after `### Ticket`. It carries: the script reads the spec's `## Proof obligations` section; a mode block with the command — installed `node scripts/hitl/evidence.mjs list --kinds-file AGENTS.md "$SPEC" <every other docs/superpowers/specs/*-design.md in the working tree>`, no-install `node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>" "$SPEC" <the same other specs>` with "`<Memory>` is the `Memory:` line of the hitl context block"; on a dry run the copy is the only spec passed (installed block only). Exit 0 → nothing to triage from the script. Exit 2 → "A refusal does not stop the review." Keep every stderr line for step 3. "Run it again at the start of every round, before the reviewer is spawned." It also runs before the "two rounds have run" stop, whose message then lists the refusal lines. The reviewers' briefs do not change: nothing about the script's output is passed to them.
 - § 1 and § 1E: a first line, "First run § 0's *Proof obligations* check again."
 - § 2: after "Do not continue to triage." for a failed round, add that the kept refusal lines are printed to the human with the failure.
-- § 3: a paragraph after the verdict list — the kept lines enter the table, "one row per refusal line, 🔴 MISSING", Location `§Proof obligations`, the line's reason as the finding (where the table has a `Lens` column, its value is `script`); a reviewer finding that says the same is merged into that row. "Its verdict is APPLY or YOUR CALL, never a DECLINE." APPLY when one sensible edit fixes it (a heading out of form, an id to renumber); YOUR CALL otherwise, and the human answers in one of two ways: "fix the obligation now, or replace the section with `None beyond the tests.` and one sentence saying why".
+- § 3: a paragraph after the verdict list — the kept lines enter the table, "one row per refusal line, 🔴 MISSING", Location `§Proof obligations`, the line's reason as the finding (where the table has a `Lens` column, its value is `script`); a reviewer finding that says the same is merged into that row. "Its verdict is APPLY or YOUR CALL, never a DECLINE." APPLY when one sensible edit fixes it (a heading out of form, an id to renumber); YOUR CALL otherwise, and the human answers in one of two ways: "fix the obligation now, or replace the section with `None beyond the tests.` and one sentence saying why". A refusal line that names another spec on the branch — one of the other `docs/superpowers/specs/*-design.md` files the command passes to the script, such as a leftover spec without the section — is a triage row on that file, not on `$SPEC`: its Location is `<that spec's path> §Proof obligations` and its verdict is APPLY there — fix that spec in the same fold, in the same commit — or YOUR CALL when no one edit fixes it, as for any other row. It is never out of the call and never a DECLINE: every spec on the branch is part of the umbrella set the script reads, and ids are unique across all of them.
 - § 4: before the commit, run the script again; while it still refuses, the remaining lines are the same question, asked again on the spot, not a new round. "Commit only when the script exits 0."
 - § 6: the hand-back says "Spec ready for your approval" only after the script's last run exited 0.
 

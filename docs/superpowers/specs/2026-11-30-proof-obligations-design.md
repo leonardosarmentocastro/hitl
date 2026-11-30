@@ -169,6 +169,11 @@ tools share one), and the script refuses a bare `*` or any entry with nothing be
 slice starts. Subagents without a fixed tool list get the session's tools; that is the
 assumption this check rests on.
 
+In a repository without an install the kinds live in project memory, outside any commit, so
+no commit check (§ 8) can tell that one changed while the stack runs. There the same run of
+the script resolves every remaining slice's objective once, and the orchestrator keeps it
+for the whole run.
+
 ### 7. The implementer works toward the obligations
 
 The implementer's brief names the obligations its slice proves. It may measure as often as it
@@ -197,7 +202,10 @@ implementer → review → fixer (→ second review → second fixer in the heav
   on it, falsely. Any commit by the implementer or a fixer that changes the spec's
   `## Proof obligations` section, `AGENTS.md`'s `## Evidence kinds` section or a plan's
   `**Proves:**` line is a STOP, checked with the evidence-folder check below. An author of the
-  code cannot loosen what its code is measured against.
+  code cannot loosen what its code is measured against. Without an install the objective is
+  instead the copy the tools check kept before the first slice (§ 6): each slice's evidence
+  agent is given that copy, and kinds are not resolved again during the run, so a kind edited
+  in project memory while the stack runs changes nothing.
 - It follows each obligation's Method and writes only under
   `docs/superpowers/evidence/<feature>/slice-<N>/`: the artefact files, and a `results.json`
   (per obligation: id, heading, the artefact files with their captions, and one entry per
@@ -336,7 +344,8 @@ removed; if the body had none and evidence now needs one, it is created in its p
 `## Why`. The fix-up's comment opens with the new evidence `## Needs you` lines, as it does
 for the other kinds, and says the evidence was measured again.
 
-In a fix-up the frozen objective (§ 8) is taken from the slice's tip before the fix-up, and
+In a fix-up the frozen objective (§ 8) is taken from the slice's tip before the fix-up
+(without an install: from the fix-up run's own tools check, § 6), and
 the slice's evidence folder is moved out of the tree, uncommitted, before the fix-up's first
 agent runs. A fix-up that changed no code moves it back and commits nothing; one that
 changed code ends with one `docs(evidence): slice <N>` commit carrying the new measurement.
@@ -487,6 +496,13 @@ Plan review:
   is moved out of the tree uncommitted (§ 8, § 11), so no commit that removes it ever exists:
   a review never shows the evidence as deleted, and a fix-up that changed no code leaves the
   branch as it was.
+- **Bubbled up from plan review (round 2)** — without an install, the tools check before the
+  first slice (and at the start of a fix-up run) resolves every remaining slice's objective
+  once and keeps it for the whole run; each slice's evidence agent is given that copy, and the
+  freeze does not resolve kinds again (§ 6, § 8, § 11). Kinds there live in project memory,
+  outside any commit, so the commit check that stops an author of the code from loosening a
+  kind in `AGENTS.md` could not see an implementer loosening one that a later slice would then
+  freeze as its objective.
 
 Calls made while writing this, open to correction:
 
