@@ -68,6 +68,20 @@ export function renderProof(stack, record) {
     lines.push(`- !${m.iid} — ${as} — contents ${m.ok ? "✓" : "✗"}${restored}`);
   }
 
+  const fixes = record.fixes ?? [];
+  if (fixes.length === 0) {
+    lines.push("- Fixes: none");
+  } else {
+    lines.push("- Fixes:");
+    const umbrella = stack.umbrella.iid !== undefined ? ` (!${stack.umbrella.iid})` : "";
+    for (const iid of [...new Set(fixes.map((f) => f.iid))]) {
+      lines.push(`  - ${iid === "father" ? `${feature}${umbrella}` : `!${iid}`}:`);
+      for (const f of fixes.filter((x) => x.iid === iid)) {
+        lines.push(`    - ${short(f.sha)} ${f.summary}`);
+      }
+    }
+  }
+
   const u = record.umbrella;
   const base = stack.umbrella.target ?? "the base";
   if (u?.M) {

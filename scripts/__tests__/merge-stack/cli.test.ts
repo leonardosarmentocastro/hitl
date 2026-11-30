@@ -247,6 +247,20 @@ describe("merge-stack cli next and wait", () => {
     expect(fake.requests()).toHaveLength(0);
   });
 
+  it("fixed needs an MR iid and --summary with a value", () => {
+    for (const [args, said] of [
+      [["fixed", "!10", "11"], "--summary"],
+      [["fixed", "!10", "11", "--summary", ""], "--summary"],
+      [["fixed", "!10", "eleven", "--summary", "lint; fixed"], "not an MR iid: eleven"],
+    ] as const) {
+      const r = run([...args], ENV());
+      expect(r.status, args.join(" ")).toBe(1);
+      expect(r.stderr).toContain(said);
+      expect(r.stdout).toBe("");
+    }
+    expect(fake.requests()).toHaveLength(0);
+  });
+
   it("job-log needs a job id", () => {
     const r = run(["job-log", "!10", "seventy"], ENV());
     expect(r.status).toBe(1);

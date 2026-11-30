@@ -251,7 +251,7 @@ describe("next", () => {
     expect([step.kind, step.iid, step.sha]).toEqual(["wait", 12, originHead(work, S2)]);
   });
 
-  it("a red pipeline is a hand-over in this slice", async () => {
+  it("a red pipeline is a red step, for a fix", async () => {
     pipelines({ 12: "failed" });
     const first = await run();
     expect([first.kind, first.iid]).toEqual(["wait", 12]);
@@ -259,7 +259,7 @@ describe("next", () => {
 
     const step = await run();
 
-    expect(step.kind).toBe("handover");
+    expect([step.kind, step.iid, step.sha, step.attempt]).toEqual(["red", 12, first.sha, 1]);
     expect(step.message).toContain("!12");
     expect(step.message).toContain("failed");
     expect(stateOf(12)).toBe("opened");
@@ -341,7 +341,7 @@ describe("next", () => {
 
   it("an operator fix on the bottom slice is re-baselined and listed", async () => {
     pipelines({ 11: "failed" });
-    expect((await run()).kind).toBe("handover");
+    expect((await run()).kind).toBe("red");
     const fixed = commit(work, S1, { "s1.txt": "s1 fixed\n" }, "slice 1: fix");
     gitlab.setPipeline(11, fixed, "success");
 
@@ -497,7 +497,7 @@ describe("next", () => {
     const first = await run();
     expect([first.kind, first.iid], first.message).toEqual(["wait", 12]);
     gitlab.setPipeline(12, first.sha, "failed");
-    expect((await run()).kind).toBe("handover");
+    expect((await run()).kind).toBe("red");
     const fixed = commit(work, S2, { "b3.txt": "b3\n" }, "slice 2: fix");
     gitlab.setPipeline(12, fixed, "success");
 
@@ -514,7 +514,7 @@ describe("next", () => {
     const first = await run();
     expect([first.kind, first.iid], first.message).toEqual(["wait", 12]);
     gitlab.setPipeline(12, first.sha, "failed");
-    expect((await run()).kind).toBe("handover");
+    expect((await run()).kind).toBe("red");
     const fixed = commit(work, S2, { "b3.txt": "b3\n" }, "slice 2: fix");
     gitlab.setPipeline(12, fixed, "success");
 

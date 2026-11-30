@@ -14,7 +14,8 @@
 // A restack conflict is left in progress for `continue` (`resolve.mjs`) in three places only:
 // the restack on the base, a slice's restack after a fix the run made on the slice below, and
 // the feature branch's rebase onto a moved base (`umbrella.mjs`); any other is a hand-over. A
-// rebase a session left stopped is aborted here and its restack starts again.
+// rebase a session left stopped is aborted here and its restack starts again. A red pipeline is a
+// `red` step for up to three fixes per MR (`fixes.mjs`), then a hand-over.
 
 import {
   closeWorktree,
@@ -26,6 +27,7 @@ import {
   treeOf,
   worktreeName,
 } from "./git.mjs";
+import { MAX_FIXES, failedJobs, fixOf, redStep } from "./fixes.mjs";
 import { commitOf, mergeSlice, retargetNext } from "./mergeSlice.mjs";
 import { preflightStep, readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
@@ -78,12 +80,14 @@ async function collectGreens(gitlab, dir, open, record) {
 }
 
 /**
- * What the slice's pipeline for `sha` says: green, wait, or hand over. Red (failed), canceled and
- * skipped hand over. No pipeline yet, `manual`, or any running status waits, for at most 60
- * minutes from the pipeline's `created_at`, or, with no pipeline, from `pushedAt` (when this run
- * pushed `sha`, else when it first saw `sha` waiting).
+ * What the pipeline of `iid` for `sha` says: green, red (failed, with its failed jobs), wait, or
+ * hand over. Canceled and skipped hand over (nothing failed to fix); on a fix this run pushed
+ * (`fix`), a skipped one asks for the pipeline to be re-run, and is not another attempt. No
+ * pipeline yet, `manual`, or any running status waits, for at most 60 minutes from the
+ * pipeline's `created_at`, or, with no pipeline, from `pushedAt` (when this run pushed `sha`,
+ * else when it first saw `sha` waiting).
  */
-async function pipelineVerdict(gitlab, iid, sha, now, pushedAt) {
+async function pipelineVerdict(gitlab, iid, sha, now, pushedAt, fix = null) {
   const pipeline = (await gitlab.listMrPipelines(iid)).find((p) => p.sha === sha);
   if (!pipeline) {
     if (pushedAt && now() - Date.parse(pushedAt) > TIMEOUT_MS) {
@@ -94,15 +98,19 @@ async function pipelineVerdict(gitlab, iid, sha, now, pushedAt) {
     return { kind: "wait" };
   }
   if (pipeline.status === "success") return { kind: "green" };
+  if (fix && pipeline.status === "skipped") {
+    return handover(
+      `GitLab skipped the pipeline of fix ${fix.n}/${MAX_FIXES} on !${iid} (${short(sha)}), so it was never checked: re-run the pipeline in GitLab, then re-run /hitl:merge-stack.`,
+    );
+  }
   if (STOPPED.has(pipeline.status)) {
     return handover(
       `the pipeline on !${iid} (${short(sha)}) was ${pipeline.status}: re-run it in GitLab, then re-run /hitl:merge-stack.`,
     );
   }
   if (pipeline.status === "failed") {
-    return handover(
-      `pipeline ${pipeline.id} on !${iid} (${short(sha)}) failed. Fix it on the branch, then re-run /hitl:merge-stack.`,
-    );
+    const { id, status } = pipeline;
+    return { kind: "red", pipeline: { id, status, jobs: await failedJobs(gitlab, id) } };
   }
   if (now() - Date.parse(pipeline.created_at) > TIMEOUT_MS) {
     return handover(`pipeline ${pipeline.id} on !${iid} still running after 60 minutes.`);
@@ -141,7 +149,8 @@ function restackHandover(res) {
  * @param {{ gitlab: object; repoRoot: string; umbrellaIid: number; webBase?: string;
  *   acceptDrop?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void>;
  *   hooks?: object }} ctx
- * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "conflict" | "done" | "failed";
+ * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "conflict" | "red" | "done" |
+ *   "failed";
  *   message: string; iid?: number; sha?: string }>}
  */
 export async function next(ctx) {
@@ -204,7 +213,9 @@ async function run(ctx, opened) {
     now,
     sleep: ctx.sleep,
     hooks: ctx.hooks,
-    verdict: (iid, sha, pushedAt) => pipelineVerdict(gitlab, iid, sha, now, pushedAt),
+    verdict: (iid, sha, pushedAt) =>
+      pipelineVerdict(gitlab, iid, sha, now, pushedAt, fixOf(record, umbrellaIid, iid, sha)),
+    red: (iid, sha, { pipeline }) => redStep({ dir, record, umbrellaIid }, { iid, sha, pipeline }),
     noteUrl: () => `${webBase}/-/merge_requests/${umbrellaIid}#note_${noteId}`,
   };
   if (umbrellaMerged) return umbrellaStep(umbrellaCtx, stack, record);
@@ -336,14 +347,22 @@ async function run(ctx, opened) {
       await save();
     }
 
-    if (!record.greens.includes(treeOf(dir, head))) {
+    // A fix gets its own green: its tree may match an older green one.
+    const fix = fixOf(record, umbrellaIid, slice.iid, head);
+    if (fix || !record.greens.includes(treeOf(dir, head))) {
       // The 60 minutes run from this run's push of `head`, else from when it first saw `head`
       // waiting (a head it never pushed: the base did not move, or the operator pushed it).
       record.waitingSince ??= {};
       const pushedAt =
         record.pushed[branch] === head ? record.pushedAt[branch] : record.waitingSince[head];
-      const verdict = await pipelineVerdict(gitlab, slice.iid, head, now, pushedAt);
+      const verdict = await pipelineVerdict(gitlab, slice.iid, head, now, pushedAt, fix);
       if (verdict.kind === "handover") return verdict;
+      if (verdict.kind === "red") {
+        return redStep(
+          { dir, record, umbrellaIid },
+          { iid: slice.iid, sha: head, pipeline: verdict.pipeline },
+        );
+      }
       if (verdict.kind === "wait") {
         if (pushedAt === undefined) {
           record.waitingSince[head] = stamp();
@@ -412,8 +431,15 @@ async function run(ctx, opened) {
     record.waitingSince ??= {};
     const pushedAt =
       record.pushed[feature] === head ? record.pushedAt[feature] : record.waitingSince[head];
-    const verdict = await pipelineVerdict(gitlab, umbrellaIid, head, now, pushedAt);
+    const fix = fixOf(record, umbrellaIid, umbrellaIid, head);
+    const verdict = await pipelineVerdict(gitlab, umbrellaIid, head, now, pushedAt, fix);
     if (verdict.kind === "handover") return verdict;
+    if (verdict.kind === "red") {
+      return redStep(
+        { dir, record, umbrellaIid },
+        { iid: umbrellaIid, sha: head, pipeline: verdict.pipeline },
+      );
+    }
     if (verdict.kind === "wait") {
       if (pushedAt === undefined) {
         record.waitingSince[head] = stamp();

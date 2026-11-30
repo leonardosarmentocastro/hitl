@@ -47,7 +47,13 @@ export type FakeWorld = {
   createPipelineAnswer?: { status: number; message: unknown };
   /** The status a created pipeline gets; default "created". */
   createdStatus?: string;
+  /** A pipeline's jobs, by pipeline id; unset, see `getPipelineJobs`. */
+  jobs?: Record<number, FakeJob[]>;
+  /** A job's trace, by job id. */
+  traces?: Record<number, string>;
 };
+
+export type FakeJob = { id: number; name: string; status: string; allow_failure: boolean };
 
 export type Call = { method: string; args: unknown[] };
 
@@ -293,7 +299,32 @@ export function fakeClient(world: FakeWorld) {
       return { status: 201, json: { ...created, ref } };
     },
 
+    /**
+     * A pipeline's jobs. ASSUMPTION (not seen in a real response): unset, a failed pipeline has
+     * one failed job `test` (id: the pipeline's id times 100), any other one job `test` with the
+     * pipeline's status.
+     */
+    async getPipelineJobs(id: number) {
+      log("getPipelineJobs", id);
+      if (world.jobs?.[id]) return world.jobs[id].map((j) => ({ ...j }));
+      const pipeline = Object.values(world.pipelines ?? {})
+        .flat()
+        .find((p) => p.id === id);
+      if (!pipeline) throw new Error(`fake gitlab: no pipeline ${id}`);
+      return [{ id: id * 100, name: "test", status: pipeline.status, allow_failure: false }];
+    },
+    async getJobLog(jobId: number) {
+      log("getJobLog", jobId);
+      const trace = world.traces?.[jobId];
+      if (trace === undefined) throw new Error(`fake gitlab: no trace for job ${jobId}`);
+      return trace;
+    },
+
     // Test controls, not part of the client.
+    /** Set pipeline `id`'s jobs. */
+    setJobs(id: number, jobs: FakeJob[]) {
+      world.jobs = { ...(world.jobs ?? {}), [id]: jobs };
+    },
     /** A newer pipeline for `sha` on `iid`; returns its id. */
     setPipeline(
       iid: number,

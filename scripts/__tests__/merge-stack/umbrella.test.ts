@@ -483,7 +483,7 @@ describe("the umbrella", () => {
     const waiting = await untilUmbrellaWaits();
     gitlab.setPipeline(10, waiting.sha, "failed");
     const red = await run();
-    expect(red.kind).toBe("handover");
+    expect([red.kind, red.iid]).toEqual(["red", 10]);
     expect(red.message).toContain("!10");
     const fixed = commit(work, FEATURE, { "f.txt": "f1\nf2\nfix\n" }, "fix");
     gitlab.setPipeline(10, fixed, "success");
@@ -709,7 +709,7 @@ describe("the umbrella after the wipe MR", () => {
     const rebased = await run();
     expect([rebased.kind, rebased.iid]).toEqual(["wait", 10]);
     gitlab.setPipeline(10, rebased.sha, "failed");
-    expect((await run()).kind).toBe("handover");
+    expect((await run()).kind).toBe("red");
     const fixed = commit(
       work,
       FEATURE,

@@ -13,6 +13,7 @@ import {
 } from "../../../runtime/merge-stack/git.mjs";
 import { next } from "../../../runtime/merge-stack/next.mjs";
 import { renderProof } from "../../../runtime/merge-stack/proof.mjs";
+import { recordFix } from "../../../runtime/merge-stack/fixes.mjs";
 import { continueRebase } from "../../../runtime/merge-stack/resolve.mjs";
 import { loadRecord, saveRecord } from "../../../runtime/merge-stack/runRecord.mjs";
 import { type FakeClient, type FakeWorld, fakeClient } from "../helpers/merge-stack/fakeClient";
@@ -436,5 +437,48 @@ describe("the feature branch's rebase onto a moved base", () => {
 
     expect([again.kind, again.branch], again.message).toEqual(["conflict", FEATURE]);
     expect(readFileSync(join(step.worktree, "a.txt"), "utf8")).toMatch(/<{7}/);
+  });
+});
+
+/**
+ * Slice 2 and `main` both edit line 5 of a.txt; the step-1 conflict on slice 2 is resolved, then
+ * slice 1's pipeline goes red and the run fixes it with `fix` (files to commit on slice 1).
+ * Returns `next`'s step after the fix: step 1 runs again and restacks slice 2 onto the fix.
+ */
+async function restackResolvedSliceTwo(fix: Record<string, string>) {
+  commit(work, S2, { "a.txt": withLine(5, "slice two five") }, "s2: a");
+  commit(work, "main", { "a.txt": withLine(5, "main five") }, "main: a");
+  const step = await run();
+  expect([step.kind, step.branch], step.message).toEqual(["conflict", S2]);
+  writeFileSync(join(step.worktree, "a.txt"), withLine(5, "main five, slice two five"));
+  const waiting = await cont();
+  expect([waiting.kind, waiting.iid], waiting.message).toEqual(["wait", 11]);
+  gitlab.setPipeline(11, waiting.sha, "failed");
+  const red = await run();
+  expect([red.kind, red.iid], red.message).toEqual(["red", 11]);
+  for (const [path, text] of Object.entries(fix)) writeFileSync(join(red.worktree, path), text);
+  sh(red.worktree, ["add", "-A"]);
+  sh(red.worktree, ["commit", "--quiet", "-m", "fix(merge-stack): slice 1"]);
+  const fixed = await recordFix(ctx, { iid: 11, summary: "repaired s1" });
+  expect(fixed.kind, fixed.message).toBe("wait");
+  return run();
+}
+
+describe("a resolved slice restacked again", () => {
+  it("still matches its resolved change", async () => {
+    const step = await restackResolvedSliceTwo({ "s1.txt": "s1 fixed\n" });
+
+    expect([step.kind, step.iid], step.message).toEqual(["wait", 11]);
+    expect(git(work, ["show", `${originHead(work, S2)}:a.txt`]).stdout).toBe(
+      withLine(5, "main five, slice two five"),
+    );
+  });
+
+  it("that loses work is a fault", async () => {
+    // The fix adds slice 2's b2.txt itself: slice 2's commit for it drops out.
+    const step = await restackResolvedSliceTwo({ "b2.txt": "b2\n" });
+
+    expect(step.kind, step.message).toBe("handover");
+    expect(step.message).toContain(`${S2}'s own change is not the same`);
   });
 });

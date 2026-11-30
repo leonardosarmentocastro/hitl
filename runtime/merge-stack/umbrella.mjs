@@ -334,9 +334,11 @@ async function finish(ctx, stack, record) {
 /**
  * @param {{ gitlab: object; dir: string; save: () => Promise<void>; now: () => number;
  *   sleep?: (ms: number) => Promise<void>; hooks?: object; noteUrl: () => string;
+ *   red: (iid: number, sha: string, verdict: object) => object;
  *   verdict: (iid: number, sha: string, pushedAt?: string) => Promise<{ kind: string;
  *   message?: string }> }} ctx
- * @returns {Promise<{ kind: "wait" | "handover" | "conflict" | "done" | "failed"; message: string;
+ * @returns {Promise<{ kind: "wait" | "handover" | "conflict" | "red" | "done" | "failed";
+ *   message: string;
  *   iid?: number; sha?: string }>}
  */
 export async function umbrellaStep(ctx, stack, record) {
@@ -358,6 +360,7 @@ export async function umbrellaStep(ctx, stack, record) {
   if (!u.preWipeGreen) {
     const verdict = await verdictOn(ctx, stack, record);
     if (verdict.kind === "handover") return verdict;
+    if (verdict.kind === "red") return ctx.red(iid, u.F, verdict);
     if (verdict.kind === "wait") {
       return {
         kind: "wait",
