@@ -51,7 +51,8 @@ human reads.
 ```
 
 - Obligations live in a `## Proof obligations` section of the feature's spec. Each has an id,
-  `O<N>`, a positive integer without leading zeros, unique within the spec.
+  `O<N>`, a positive integer without leading zeros, unique across every spec on the feature
+  branch (a branch that gains a second spec continues the numbering).
 - An obligation that names a kind takes its Method, Pass rule, Artefact and Tools from the
   kind; a part written in the obligation replaces the kind's. Claim and Reference are always
   written in the obligation.
@@ -76,9 +77,11 @@ hitl ships the five-part shape and no kinds.
   block like any other fact.
 
 A kind states **Method**, **Pass rule**, **Artefact**, **Tools** and, optionally,
-**Applies when** — the standing default ("any change to a screen"). Tools is a list of
-entries of two forms: `command: <name>` (a program that must be on the PATH) and
-`tool: <name>` (a tool the Claude session must have, such as one a connector provides).
+**Applies when** — the standing default ("any change to a screen") — one
+`- **<Part>:** <text>` bullet each, the same form as an obligation's parts. Tools is a
+comma-separated list of entries of two forms: `command: <name>` (a program that must be on
+the PATH) and `tool: <name>` (a tool the Claude session must have, such as one a connector
+provides).
 
 The two driving cases are written up in the README as worked examples of a kind, not shipped
 as kinds.
@@ -110,10 +113,12 @@ the spec. The spec reviewer (and, in the heavier modes, the adversarial reviewer
 - **UNPROVEN** — a pass rule that would pass without the claim being true.
 
 A script reads the section so that nothing downstream depends on an agent's reading of it:
-`evidence list <spec>` prints each obligation's id and kind, prints `none` for the "none
-beyond the tests" form, and refuses a malformed section (duplicate id, id out of form, no
-section). A spec whose `**Reviewed:**` line predates this feature and has no section is read
-as `none`.
+`evidence list <specs>` prints each obligation's id and kind, prints `none` for the "none
+beyond the tests" form, and refuses a malformed section (duplicate id across the specs, id
+out of form, a part missing, a kind the repository does not define). A spec with no section
+at all is refused while it has no `**Reviewed:**` line, and read as `none` once it has one —
+a spec reviewed before this feature existed, or one whose MISSING finding the human
+declined. Either way the human has seen it.
 
 ### 5. Each slice plan says what it proves
 
@@ -126,21 +131,31 @@ separated, or `none`.
   an id the spec does not have, and a plan without the line. `/review-plan` runs it before the
   reviewer, and the plan reviewer reports the same as MISSING or CONFLICTS.
 - When the spec says `None beyond the tests.`, every plan says `**Proves:** none`.
+- When every spec reads as `none`, a plan without the line is read as `**Proves:** none`, so a
+  stack already in progress when this feature is installed runs on unchanged.
 - The stack table does not change. Whoever needs a slice's obligations reads the plan.
 
 ### 6. Tools are checked before the first slice
 
-Before the first slice starts — and at the start of a fix-up run — `/implement-stack` gathers
-every obligation the remaining slices prove, resolves their kinds, and checks every Tools
-entry: a `command:` with a PATH lookup, a `tool:` against the tools the session has. A missing
-tool, or a kind that is not defined, is a STOP that names it. No slice starts.
+Before the first slice starts — and at the start of a fix-up run — `/implement-stack` runs
+`evidence tools <specs> <plans of the remaining slices>`. The script resolves each
+obligation's kind (from `AGENTS.md` in an installed repository, from the project-memory
+facts otherwise), applies the obligation's own parts over the kind's, checks every
+`command:` entry on the PATH, and prints every `tool:` entry. The orchestrator checks those
+against the tools the session has. A missing tool, or a kind that is not defined, is a STOP
+that names it. No slice starts.
 
 ### 7. The implementer works toward the obligations
 
 The implementer's brief names the obligations its slice proves. It may measure as often as it
 needs to converge. Its measurements are scratch: they are never committed and never reach the
-PR. When it cannot satisfy a row, its report names the row and what blocks it ("the title sits
-inside a design-system component this repository cannot upgrade").
+PR. When it cannot satisfy something, its report names the obligation, what it could not
+satisfy, and what blocks it ("the title sits inside a design-system component this repository
+cannot upgrade").
+
+**Open — the human decides:** whether the implementer and the fixer get every tool the session
+has, as the evidence agent does, so that they can measure with a browser or a design tool
+(see § Open question).
 
 ### 8. The `evidence` agent measures the final code
 
@@ -152,9 +167,14 @@ implementer → review → fixer (→ second review → second fixer in the heav
   plan, the obligations to prove, their kinds, the slice branch and its parent.
 - It follows each obligation's Method and writes only under
   `docs/superpowers/evidence/<feature>/slice-<N>/`: the artefact files, a `results.json`
-  (per obligation: id, claim, and one entry per row with its label, expected, measured and
-  pass or fail), and an `evidence.md` holding the section for the PR.
-- A row it could not measure is written `not measured — <why>`. Nothing is invented.
+  (per obligation: id, claim, and one entry per row with its label, expected, measured,
+  status — `pass`, `fail` or `not-measured` — and an empty `reason`), and an `evidence.md`
+  holding the section for the PR.
+- When an earlier `results.json` exists for the slice (its own earlier run, never the
+  implementer's), it reuses those row labels for the same elements, so a reason stays attached
+  to its row.
+- A row it could not measure is `not-measured`, with why in its measured value. Nothing is
+  invented.
 - It has no fixed tool list, so it can use whatever the session has (a browser, a design
   tool). In exchange, the orchestrator verifies afterwards that the working tree changed only
   under the evidence folder. Anything else changed is a STOP: that is a broken rule, not a
@@ -164,19 +184,19 @@ implementer → review → fixer (→ second review → second fixer in the heav
 
 ### 9. Failing rows
 
-After the evidence agent reports, each failing row is one of:
+If any row fails, there is **one repair pass**. The fixer is given every failing row by its
+label, with what the implementer reported as blocked and any reason an earlier run recorded,
+as hints. For each row it either fixes it or states what blocks it, keyed by the row's label.
+The gates run; the evidence agent then measures the whole slice again, from scratch. The
+orchestrator writes the fixer's reasons into the new `results.json`, onto the rows that still
+fail. There is never a second repair pass. The repair's commits are not reviewed again, as
+with a second fixer today.
 
-- **Blocked** — the implementer or a fixer named it and said what blocks it. It keeps that
-  reason.
-- **Unexplained** — nobody named it.
-
-If any row is unexplained, there is **one repair pass**: the fixer is given those rows and
-either fixes them or reports what blocks each; the gates run; the evidence agent then measures
-the whole slice again, from scratch. There is never a second repair pass. The repair's commits
-are not reviewed again, as with a second fixer today.
+`not-measured` rows do not go to the repair — they are a missing tool or access, not a code
+fault — and do not count as passing.
 
 Evidence never stops the stack. A row still failing after the repair is shown in the PR with
-its reason, or as `unexplained after one repair`.
+its reason, or as `no reason given after one repair`.
 
 ### 10. What the slice PR shows
 
@@ -228,9 +248,11 @@ their new commits.
 ### 12. The umbrella PR summarises
 
 The umbrella PR body gains `## Evidence`: one row per obligation — its claim, the slice PR that
-proved it, rows passing out of total — and under it every row still failing. `evidence summary`
-builds it from the slices' `results.json` files; `/umbrella-pr` refreshes it between markers
-whenever it refreshes the stack. Nothing is measured again.
+proved it, rows passing out of total — and under it every row still failing, with its reason.
+`evidence summary` builds it from the slices' `results.json` files, read from the feature
+branch for merged slices and from each slice's branch otherwise; `/umbrella-pr` refreshes it
+between markers whenever it refreshes the stack. When no `results.json` can be found (the
+wipe has merged), the section is left exactly as it is. Nothing is measured again.
 
 ### 13. Evidence is transient
 
@@ -288,6 +310,13 @@ How the evidence agent reaches its tools was the open choice.
   measurements would describe code that then changes, and it is read-only.
 - **One repair pass, then flag — never stop.** The human chose to revisit a stubborn row later
   over halting an unattended run.
+- **Every failing row goes to the repair, not only unexplained ones.** Deciding which reported
+  blocker belongs to which measured row is a judgement no script can make; giving the fixer
+  every failing row by its label makes the reasons exact. It costs a fixer run on a slice whose
+  failures were all already explained. (Changes the grill's "only rows nobody explained";
+  proposed to the human, open to correction.)
+- **Kinds are resolved by a script, not read by an agent**, so the tools check before the
+  first slice cannot miss an entry.
 - **Tools checked for the whole stack, once, up front.**
 - **Evidence committed in the feature's documents folder.** No new storage; the host has no
   way to upload an image into a PR description.
@@ -304,6 +333,19 @@ Calls made while writing this, open to correction:
 - The 40-row and five-line limits in the PR body.
 - Restacked slices get new links, not new measurements.
 - A spec reviewed before this feature, with no section, counts as `none`.
+
+## Open question
+
+Do the implementer and the fixer get every tool the session has?
+
+- **Yes:** the implementer can measure and loop toward a design reference, the point of the
+  design-match case. They could also reach connectors with side effects; their instructions
+  forbid it and nothing enforces it. They can already run any shell command.
+- **No:** no new access, but in the design-match case the implementer cannot measure, so it
+  cannot converge, and every mismatch lands in the single repair pass, where the fixer cannot
+  measure either.
+
+Recommended: yes.
 
 ## Unknowns to settle in the first slice that opens a real PR with images
 
@@ -326,7 +368,7 @@ line; the `**Proves:**` header line of a slice plan; the `## Evidence kinds` hea
    and a fixture spec with one sound and one unsound obligation.
 2. **Assign.** Every obligation is proved by exactly one slice: `**Proves:**`,
    `evidence check`, `/review-plan` and the plan reviewer, fixture plans.
-3. **Prove.** A slice PR shows its evidence: the tools check, the implementer's brief, the
+3. **Prove.** A slice PR shows its evidence: the tools check (`evidence tools`), the implementer's brief, the
    `evidence` agent, the repair pass, the commit and its links, `## Evidence` and the
    `## Needs you` lines, the wipe wording, and a fixture the agent can be run on whose
    obligation a shell command can measure, with one row planted to fail.
@@ -335,7 +377,7 @@ line; the `**Proves:**` header line of a slice plan; the `## Evidence kinds` hea
 
 ## Left to the builder
 
-- The script's file layout and whether `evidence` is one script with three subcommands.
+- The script's file layout and whether `evidence` is one script with four subcommands.
 - The exact wording of the agent's prompt and of the reviewers' added checks.
 - How the PR shim reads an existing body to replace the text between the markers.
 - The link form per host.
