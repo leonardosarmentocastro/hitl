@@ -458,7 +458,7 @@ async function restackResolvedSliceTwo(fix: Record<string, string>) {
   expect([red.kind, red.iid], red.message).toEqual(["red", 11]);
   for (const [path, text] of Object.entries(fix)) writeFileSync(join(red.worktree, path), text);
   sh(red.worktree, ["add", "-A"]);
-  sh(red.worktree, ["commit", "--quiet", "-m", "fix(merge-stack): slice 1"]);
+  sh(red.worktree, ["commit", "--quiet", "-m", "fix(merge-stack): slice 1 — repaired"]);
   const fixed = await recordFix(ctx, { iid: 11, summary: "repaired s1" });
   expect(fixed.kind, fixed.message).toBe("wait");
   return run();

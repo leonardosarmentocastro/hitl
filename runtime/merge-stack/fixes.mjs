@@ -23,6 +23,9 @@ import { loadRecord, saveRecord } from "./runRecord.mjs";
 
 export const MAX_FIXES = 3;
 
+/** A fix commit's subject: `fix(merge-stack): <what broke> — <what changed>`. */
+const FIX_SUBJECT = /^fix\(merge-stack\): \S.*? — \S/;
+
 const short = (sha) => sha.slice(0, 8);
 
 /** The record's key for an MR: its iid, or `"father"` for the umbrella. */
@@ -119,7 +122,7 @@ export async function recordFix(ctx, { iid, summary }) {
   const pipeline = (await gitlab.listMrPipelines(iid)).find((p) => p.sha === red);
   if (pipeline?.status !== "failed") {
     return handover(
-      `!${iid}'s pipeline on ${short(red)} is ${pipeline?.status ?? "not there"}, not failed: there is nothing to fix. Run next.`,
+      `!${iid}'s pipeline on ${short(red)} is ${pipeline?.status ?? "not there"}, not failed: there is nothing to fix; re-run /hitl:merge-stack.`,
     );
   }
   const again = async (message) => ({
@@ -144,6 +147,12 @@ export async function recordFix(ctx, { iid, summary }) {
   if (count !== 1) {
     return again(
       `fixed needs exactly one new commit on top of ${short(red)} in ${dir}; found ${count}. Commit the fix there, then run fixed again.`,
+    );
+  }
+  const subject = git(dir, ["log", "-1", "--format=%s", top]).stdout.trim();
+  if (!FIX_SUBJECT.test(subject)) {
+    return again(
+      `the fix commit's subject is "${subject}"; it must read fix(merge-stack): <what broke> — <what changed>. Amend its message (git commit --amend -m), then run fixed again.`,
     );
   }
   const copied = copiedPaths(dir);

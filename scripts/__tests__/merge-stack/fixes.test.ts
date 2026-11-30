@@ -68,7 +68,7 @@ const notesOn = async (iid: number) => (await gitlab.listNotes(iid)).map((n) => 
 function commitFix(step: Step, text: string, file = "s1.txt") {
   writeFileSync(join(step.worktree, file), `${text}\n`);
   sh(step.worktree, ["add", "-A"]);
-  sh(step.worktree, ["commit", "--quiet", "-m", `fix(merge-stack): ${text}`]);
+  sh(step.worktree, ["commit", "--quiet", "-m", `fix(merge-stack): ${text} — repaired`]);
   return headOf(step.worktree, "HEAD");
 }
 
@@ -213,9 +213,36 @@ describe("a red pipeline", () => {
 
     expect(step.kind, step.message).toBe("handover");
     expect(step.message).toContain(`!11's pipeline on ${heads.s1.slice(0, 8)} is success`);
+    expect(step.message).toContain("re-run /hitl:merge-stack");
+    expect(step.message).not.toContain("Run next");
     expect(originHead(work, S1), "nothing pushed").toBe(heads.s1);
     const data = await record();
     expect([data.attempts, data.fixes]).toEqual([{}, []]);
+  });
+
+  it("fixed refuses a fix commit whose subject is not fix(merge-stack): <what broke> — <what changed>", async () => {
+    const red = await run();
+    writeFileSync(join(red.worktree, "s1.txt"), "repaired\n");
+    sh(red.worktree, ["add", "-A"]);
+    sh(red.worktree, ["commit", "--quiet", "-m", "repair s1"]);
+
+    const step = await fixed(11, "repaired");
+
+    expect(step.kind, step.message).toBe("red");
+    expect(step.message).toContain("fix(merge-stack): <what broke> — <what changed>");
+    expect(step.message).toContain("repair s1");
+    expect(originHead(work, S1), "nothing pushed").toBe(heads.s1);
+    expect((await record()).fixes).toEqual([]);
+
+    sh(red.worktree, [
+      "commit",
+      "--quiet",
+      "--amend",
+      "-m",
+      "fix(merge-stack): s1 failed — repaired it",
+    ]);
+    const pushed = await fixed(11, "repaired");
+    expect(pushed.kind, pushed.message).toBe("wait");
   });
 
   it("fixed refuses an MR outside the stack", async () => {
