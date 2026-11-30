@@ -104,8 +104,9 @@ function commitsWith(dir, fork, head, ids) {
 const iso = (now) => new Date(now()).toISOString();
 
 /**
- * Branches changed outside the run: on their parent's current head and keeping every commit,
- * re-baselined with a `rebaseline` write; off their parent, a fault; missing a commit, `dropped`
+ * Branches changed outside the run: on their parent's current head (or on their recorded fork,
+ * when the run restacked the parent since) and keeping every commit, re-baselined with a
+ * `rebaseline` write; off both, a fault; missing a commit, `dropped`
  * (with `acceptDrop`: re-baselined with an `accept-drop` write naming the commits).
  * @param {{ acceptDrop?: boolean; now?: () => number }} [options]
  * @returns {null | { kind: "fault"; branch: string; detail: string }
@@ -116,15 +117,20 @@ export function reconcile(dir, links, record, heads, { acceptDrop = false, now =
     const fetched = heads[link.branch];
     const expected = expectedHead(record, link);
     if (expected === undefined || fetched === expected) continue;
-    const parentHead = heads[link.parent];
-    if (!contains(dir, parentHead, fetched)) {
-      return {
-        kind: "fault",
-        branch: link.branch,
-        detail: `${link.branch} was changed but is not on ${link.parent}`,
-      };
-    }
     const old = snapOf(record, link);
+    // On its parent's current head, or still on the head it forked from as recorded: the run
+    // may have restacked the parent since, and the restack replays the branch from that fork.
+    let parentHead = heads[link.parent];
+    if (!contains(dir, parentHead, fetched)) {
+      if (!old?.fork || !contains(dir, old.fork, fetched)) {
+        return {
+          kind: "fault",
+          branch: link.branch,
+          detail: `${link.branch} was changed but is not on ${link.parent}`,
+        };
+      }
+      parentHead = old.fork;
+    }
     const next = snapAt(dir, fetched, parentHead);
     const missing = (old.patchIds ?? []).filter((id) => !next.patchIds.includes(id));
     let write;

@@ -344,6 +344,27 @@ describe("next", () => {
     expect(data.merges[0].ok).toBe(true);
   });
 
+  it("an operator fix to a slice above a restacked one is re-baselined, not a fault", async () => {
+    pipelines({ 12: "running" });
+    const first = await run();
+    // !11 merged; the run restacked slice 2 onto the feature branch. Slice 3 still sits on
+    // slice 2's old head, and the operator fixes it there.
+    expect([first.kind, first.iid]).toEqual(["wait", 12]);
+    commit(work, S3, { "c2.txt": "c2\n" }, "slice 3: fix");
+    gitlab.setPipeline(12, first.sha, "success");
+
+    const step = await drive();
+
+    expect(step.kind, step.message).toBe("done-slices");
+    expect(mergedOrder()).toEqual([11, 12, 13]);
+    const files = listing(originHead(work, FEATURE)).map((l) => l.split("\t")[1]);
+    expect(files).toEqual(expect.arrayContaining(["b.txt", "b2.txt", "c.txt", "c2.txt"]));
+    const writes = (await record()).writes;
+    expect(writes.find((w: { kind: string }) => w.kind === "rebaseline")).toMatchObject({
+      branch: S3,
+    });
+  });
+
   it("an operator push that drops a commit is a hand-over naming it", async () => {
     pipelines({ 11: "running" });
     expect((await run()).kind).toBe("wait");
