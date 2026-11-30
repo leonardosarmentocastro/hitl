@@ -84,7 +84,8 @@ Call `next`, act on its `kind`, and repeat:
   node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" wait '<umbrella MR URL | !N>' <iid> <sha>
   ```
 
-  with the step's `iid` and `sha`. Say in one line what is waited on (the step's `message`),
+  with the step's `iid` and `sha`; when the step has `createAt`, append
+  `--create-at <createAt>`. Say in one line what is waited on (the step's `message`),
   then end the turn. When the background command finishes, call `next` again, whatever its
   result says (`success`, `red` or `still-running`): `next` decides what it means.
 - **`pause-drafts`** — print the `message` (it lists each Draft MR with its link) and ask the

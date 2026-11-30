@@ -235,6 +235,20 @@ describe("the umbrella", () => {
     expect(callsOf("createPipeline")).toHaveLength(1);
   });
 
+  it("a skipped pipeline on the rebased head inside the 2 minutes waits with the time a pipeline is created", async () => {
+    setup();
+    baseMovesAtTheEnd();
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "skipped");
+
+    const step = await run({ now: later(1) });
+
+    expect([step.kind, step.iid, step.sha]).toEqual(["wait", 10, waiting.sha]);
+    const { pushedAt } = await record();
+    expect(step.createAt).toBe(new Date(Date.parse(pushedAt[FEATURE]) + 2 * 60_000).toISOString());
+    expect(callsOf("createPipeline")).toEqual([]);
+  });
+
   it("a created pipeline that is skipped too is a hand-over", async () => {
     setup();
     world.createdStatus = "skipped";
@@ -552,10 +566,15 @@ describe("the umbrella after the wipe MR", () => {
     const waiting = await untilUmbrellaWaits();
     gitlab.setPipeline(10, waiting.sha, "success");
     // The run stops right after the wipe merges; meanwhile code lands on the feature branch.
-    gitlab.onMerge(14, () => {
-      commit(work, FEATURE, { "x.txt": "x\n" }, "a code change after the wipe");
-      throw new Error("crash");
-    });
+    // The wipe's merge is recorded (the first save after it); the run stops at the next save.
+    gitlab.onMerge(14, () =>
+      gitlab.onCall("updateNote", () =>
+        gitlab.onCall("updateNote", () => {
+          commit(work, FEATURE, { "x.txt": "x\n" }, "a code change after the wipe");
+          throw new Error("crash");
+        }),
+      ),
+    );
     await expect(run()).rejects.toThrow("crash");
 
     const step = await run();
@@ -596,7 +615,7 @@ describe("the umbrella after the wipe MR", () => {
     });
   });
 
-  it("a wipe that landed leaving a docs file, the run stopping before it recorded it, is a hand-over at the gate", async () => {
+  it("a wipe that landed leaving a docs file, the run stopping before it recorded it, is checked on the re-run", async () => {
     setup({ wipe: true });
     const waiting = await untilUmbrellaWaits();
     gitlab.setPipeline(10, waiting.sha, "success");
@@ -609,10 +628,102 @@ describe("the umbrella after the wipe MR", () => {
     const step = await run();
 
     expect(step.kind).toBe("handover");
-    expect(step.message).toContain(DOCS[0]);
-    expect(step.message).toContain("docs/superpowers/");
+    expect(step.message).toContain("!14 landed with different contents");
     expect(mr(10)?.state).toBe("opened");
     expect(callsOf("merge", 10)).toEqual([]);
-    expect((await record()).umbrella).toBeNull();
+    const data = await record();
+    expect(data.merges.find((m: { iid: number }) => m.iid === 14)).toMatchObject({ ok: false });
+    expect(data.umbrella).toBeNull();
+  });
+
+  it("a wipe merged by a run that stopped before recording it is checked and recorded on the re-run", async () => {
+    setup({ wipe: true });
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    gitlab.onMerge(14, () => {
+      throw new Error("crash");
+    });
+    await expect(run()).rejects.toThrow("crash");
+    expect((await record()).merges.some((m: { iid: number }) => m.iid === 14)).toBe(false);
+
+    const step = await run();
+
+    expect(step.kind, step.message).toBe("done");
+    const data = await record();
+    const squash = mr(14)?.squash_commit_sha as string;
+    expect(data.merges.find((m: { iid: number }) => m.iid === 14)).toMatchObject({
+      head: mr(14)?.sha,
+      commit: squash,
+      ok: true,
+    });
+    expect(step.message).toContain(`!14 — merged as ${squash.slice(0, 8)}`);
+  });
+
+  it("a rebase push whose record never saved is the run's own on the re-run, not an outside change", async () => {
+    setup({ wipe: true });
+    baseMovesAtTheEnd();
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    ctx.hooks = {
+      beforeFeatureRebase: () =>
+        gitlab.onCall("updateNote", () => {
+          throw new Error("GitLab 502");
+        }),
+    };
+    await expect(run()).rejects.toThrow("GitLab 502");
+    delete ctx.hooks;
+    const rebased = originHead(work, FEATURE);
+    expect(mr(14)?.state).toBe("merged");
+
+    const step = await run();
+
+    expect([step.kind, step.iid, step.sha], step.message).toEqual(["wait", 10, rebased]);
+    expect((await run({ now: later(3) })).kind).toBe("wait");
+    expect(callsOf("createPipeline")).toHaveLength(1);
+    gitlab.setPipeline(10, rebased, "success");
+    const done = await run({ now: later(4) });
+    expect(done.kind, done.message).toBe("done");
+  });
+
+  it("a docs file the base already holds is not one the umbrella must remove", async () => {
+    setup({ wipe: true });
+    const leaked = "docs/superpowers/specs/leaked-design.md";
+    gitlab.onMerge(13, () => commit(work, "main", { [leaked]: "leaked\n" }, "main: a leaked doc"));
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+
+    const step = await run();
+
+    expect([step.kind, step.iid], step.message).toEqual(["wait", 10]);
+    gitlab.setPipeline(10, step.sha, "success");
+    const done = await run();
+    expect(done.kind, done.message).toBe("done");
+    expect(sh(work, ["ls-tree", "-r", "--name-only", originHead(work, "main")])).toContain(leaked);
+  });
+
+  it("an operator push that brings a transient doc back is a hand-over, not merged behind a green", async () => {
+    setup({ wipe: true });
+    baseMovesAtTheEnd();
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    const rebased = await run();
+    expect([rebased.kind, rebased.iid]).toEqual(["wait", 10]);
+    gitlab.setPipeline(10, rebased.sha, "failed");
+    expect((await run()).kind).toBe("handover");
+    const fixed = commit(
+      work,
+      FEATURE,
+      { "f.txt": "f1\nf2\nfix\n", [DOCS[0]]: "back\n" },
+      "fix, and a doc back",
+    );
+    gitlab.setPipeline(10, fixed, "success");
+
+    const step = await run();
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain(DOCS[0]);
+    expect(step.message).not.toContain("Remove them from main");
+    expect(mr(10)?.state).toBe("opened");
+    expect(callsOf("merge", 10)).toEqual([]);
   });
 });

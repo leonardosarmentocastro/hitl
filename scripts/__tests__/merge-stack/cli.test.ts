@@ -185,6 +185,28 @@ describe("merge-stack cli next and wait", () => {
     });
   });
 
+  it("wait with --create-at in the past reports a skipped pipeline at once", () => {
+    fake.setState({
+      ...state(),
+      pipelines: {
+        12: [{ id: 7, sha: "abc123def456", status: "skipped", created_at: "2026-11-29T10:00:00Z" }],
+      },
+    });
+    const r = run(
+      ["wait", "!10", "12", "abc123def456", "--create-at", "2026-11-29T10:02:00.000Z"],
+      ENV(),
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).status).toBe("red");
+  });
+
+  it("wait refuses a --create-at that is not a time", () => {
+    const r = run(["wait", "!10", "12", "abc123def456", "--create-at", "soon"], ENV());
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("--create-at");
+  });
+
   it("wait needs an iid and a sha", () => {
     const r = run(["wait", "!10", "12"], ENV());
     expect(r.status).toBe(1);

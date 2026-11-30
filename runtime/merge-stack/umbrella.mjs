@@ -7,14 +7,17 @@
 // `B` (its fork from the base) and when it settled. Then the gate, which is the operator's call:
 // - after a wipe merged by this run, on a head it did not rebase, the umbrella's green on the
 //   pre-wipe head stands, if the wipe changed nothing outside `docs/superpowers/`; anything else
-//   is a hand-over;
+//   is a hand-over; a head that already holds a base that moved since that green (a rebase whose
+//   record was lost) is gated as a rebased head, if its own change outside the docs is the green's;
 // - on a head this run rebased, no pipeline or a `skipped` one 2 minutes after the push counts as
 //   none (GitLab skips a `[skip ci]` head): the run creates a branch pipeline, once; a created
-//   pipeline that is skipped too is a hand-over;
+//   pipeline that is skipped too is a hand-over; until then, `wait` is told when that is;
 // - otherwise the umbrella's own pipeline on `F` gates as a slice's does.
 // Then the merge, and the final check against the merge commit. The base moving after entry is
 // not chased: the final check explains it. A feature head the operator changed after a
-// hand-over, still on `B`, is re-baselined with a `rebaseline` write; off it, a hand-over.
+// hand-over, still on `B`, is re-baselined with a `rebaseline` write; off it, a hand-over. On
+// every call before the merge, a transient doc the feature adds or changes beyond `B` after the
+// wipe is a hand-over.
 //
 // Every record change is saved before the next write. After the merge the feature branch may be
 // gone, so a resume works from the recorded `F`, `B` and the MR's merge commit.
@@ -26,6 +29,7 @@ import { renderProof } from "./proof.mjs";
 import { pushWithLease, rebaseOnto } from "./restack.mjs";
 
 const DOCS = "docs/superpowers/";
+const OUTSIDE_DOCS = [".", ":(exclude)docs/superpowers/"];
 const CREATE_AFTER_MS = 2 * 60 * 1000;
 
 const short = (sha) => sha.slice(0, 8);
@@ -99,7 +103,24 @@ async function enter(ctx, stack, record) {
         `GitLab declined the push to ${feature}: ${refused.detail}. That branch was not changed; lift the refusal (a push rule or hook), then re-run /hitl:merge-stack.`,
       );
     }
+    // Recorded before anything else can stop the run: a re-run must see this push as its own.
     F = res.head;
+    record.pushed[feature] = F;
+    record.pushedAt[feature] = iso(now);
+    record.umbrella = { ...u, F, B: forkPoint(dir, F, baseHead), rebased: true, seenAt: iso(now) };
+    await save();
+    return null;
+  }
+  if (record.preWipe && !contains(dir, baseHead, record.preWipe)) {
+    // The base moved since the pre-wipe green and the feature branch already holds it: this
+    // run's own rebase whose record was lost, or the operator's. Its own change outside the docs
+    // must be the green's; then it needs a fresh pipeline, as a rebased head does.
+    const own = (head) => fingerprint(dir, forkPoint(dir, head, baseHead), head, OUTSIDE_DOCS);
+    if (own(F) !== own(record.preWipe)) {
+      return handover(
+        `${feature}'s change outside docs/superpowers/ is not the one the umbrella's green on ${short(record.preWipe)} covered, before the wipe MR merged (${base} moved since). Inspect ${feature}, then re-run /hitl:merge-stack.`,
+      );
+    }
     u.rebased = true;
     record.pushed[feature] = F;
     record.pushedAt[feature] = iso(now);
@@ -115,25 +136,33 @@ async function enter(ctx, stack, record) {
     u.preWipeGreen = true;
   }
 
-  if (stack.wipe) {
-    // Whatever the wipe's own checks said, or a run that stopped before recording them: the
-    // transient docs must not reach the base.
-    const left = git(dir, ["ls-tree", "-r", "--name-only", F, "--", DOCS])
-      .stdout.split("\n")
-      .filter(Boolean);
-    if (left.length > 0) {
-      return handover(
-        `${feature} still holds ${left.join(", ")} under docs/superpowers/ after the wipe MR !${stack.wipe.iid} merged. Remove them from ${feature}, push, and re-run /hitl:merge-stack.`,
-      );
-    }
-  }
-
   u.F = F;
   u.B = forkPoint(dir, F, baseHead);
   u.seenAt = iso(now);
   record.umbrella = u;
   await save();
   return null;
+}
+
+/**
+ * After the wipe MR, the transient docs must not reach the base, whatever the wipe's checks said
+ * or whoever pushed since: a file under `docs/superpowers/` the feature branch adds or changes
+ * beyond `B` is a hand-over. Files the base already holds as they are are not the feature's.
+ */
+function docsLeft(dir, stack, record) {
+  if (!stack.wipe) return null;
+  const { source: feature, target: base } = stack.umbrella;
+  const { F, B } = record.umbrella;
+  const left = git(dir, ["diff", "--name-status", "--no-renames", B, F, "--", DOCS])
+    .stdout.split("\n")
+    .filter(Boolean)
+    .map((l) => l.split("\t"))
+    .filter(([status]) => status !== "D")
+    .map(([, path]) => path);
+  if (left.length === 0) return null;
+  return handover(
+    `${feature} still adds or changes ${left.join(", ")} under docs/superpowers/ after the wipe MR !${stack.wipe.iid} merged. On ${feature}, remove each such file ${base} does not have, and give back ${base}'s version of each it does; push, and re-run /hitl:merge-stack.`,
+  );
 }
 
 /** The feature branch is not at the recorded `F`: re-baseline it if still on `B`, else hand over. */
@@ -187,7 +216,9 @@ async function verdictOn(ctx, stack, record) {
         );
       }
     } else if (!pipeline || pipeline.status === "skipped") {
-      if (now() - Date.parse(pushedAt) < CREATE_AFTER_MS) return { kind: "wait" };
+      const createAt = Date.parse(pushedAt) + CREATE_AFTER_MS;
+      // `wait` keeps polling a skipped pipeline until then, rather than coming back at once.
+      if (now() < createAt) return { kind: "wait", createAt: new Date(createAt).toISOString() };
       const { status, json } = await gitlab.createPipeline(feature);
       if (status === 400) {
         return handover(
@@ -296,6 +327,8 @@ export async function umbrellaStep(ctx, stack, record) {
     const stuck = await enter(ctx, stack, record);
     if (stuck) return stuck;
   }
+  const left = docsLeft(ctx.dir, stack, record);
+  if (left) return left;
 
   const u = record.umbrella;
   if (!u.preWipeGreen) {
@@ -307,6 +340,7 @@ export async function umbrellaStep(ctx, stack, record) {
         message: `Waiting for the umbrella's pipeline on !${iid} (${short(u.F)}).`,
         iid,
         sha: u.F,
+        ...(verdict.createAt ? { createAt: verdict.createAt } : {}),
       };
     }
   }

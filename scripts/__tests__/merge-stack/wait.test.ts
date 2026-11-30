@@ -85,6 +85,42 @@ describe("waitForPipeline", () => {
   });
 });
 
+describe("waitForPipeline with createAt", () => {
+  it("a skipped pipeline keeps waiting until createAt, then is red", async () => {
+    const id = gitlab.setPipeline(12, SHA, "skipped");
+    const res = await waitForPipeline(gitlab, 12, SHA, {
+      ...options(),
+      createAt: START + 2 * MINUTE,
+    });
+    expect(res).toEqual({ status: "red", pipelineId: id });
+    expect(clock - START).toBeGreaterThanOrEqual(2 * MINUTE);
+    expect(clock - START).toBeLessThan(3 * MINUTE);
+  });
+
+  it("no pipeline comes back at createAt, not at the end of the window", async () => {
+    const res = await waitForPipeline(gitlab, 12, SHA, {
+      ...options(),
+      createAt: START + 2 * MINUTE,
+    });
+    expect(res).toEqual({ status: "still-running", pipelineId: null });
+    expect(clock - START).toBeLessThan(3 * MINUTE);
+  });
+
+  it("a pipeline that starts before createAt is waited on as usual", async () => {
+    gitlab.setPipeline(12, SHA, "skipped");
+    let id = 0;
+    const res = await waitForPipeline(gitlab, 12, SHA, {
+      ...options((n) => {
+        if (n === 1) id = gitlab.setPipeline(12, SHA, "running");
+        if (n === 6) gitlab.setPipeline(12, SHA, "success");
+      }),
+      createAt: START + 2 * MINUTE,
+    });
+    expect(res.status).toBe("success");
+    expect(id).toBeGreaterThan(0);
+  });
+});
+
 describe("waitStep", () => {
   it("still-running says to run next", () => {
     expect(waitStep(12, SHA, { status: "still-running", pipelineId: 7 })).toEqual({

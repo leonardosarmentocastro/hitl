@@ -7,7 +7,7 @@
 // is the umbrella stage's) → the resume check → per slice, bottom up: restack onto the feature
 // branch and retarget, wait for green, merge, check the feature branch's tree → the umbrella's
 // own green on the feature head → the wipe MR (`wipe.mjs`) → the umbrella and the final check
-// (`umbrella.mjs`). Every record change is saved before the next write. A merged umbrella skips
+// (`umbrella.mjs`), with the wipe's own resume check first. Every record change is saved before the next write. A merged umbrella skips
 // straight to its final check. A run that ends `done` or `failed`, or finds the umbrella merged
 // outside the run, removes its worktree. Fixing is not here: a red pipeline and a restack
 // conflict are hand-overs.
@@ -337,6 +337,23 @@ async function run(ctx, opened) {
     await save();
     if (!merged.ok) return landedHandover(slice.iid, feature, head);
     previous = head;
+  }
+
+  // Resume: the wipe MR this run merged (it saved `preWipe` first) whose tree check was never
+  // recorded.
+  if (
+    stack.wipe?.state === "merged" &&
+    record.preWipe &&
+    !record.merges.some((m) => m.iid === stack.wipe.iid)
+  ) {
+    const { iid, sha } = stack.wipe;
+    ensureCommit(dir, sha, `refs/merge-requests/${iid}/head`);
+    const tree = treeOf(dir, `origin/${feature}`);
+    const ok = tree === treeOf(dir, sha);
+    const commit = commitOf(await gitlab.getMr(iid));
+    record.merges.push({ iid, head: sha, commit, tree, ok });
+    await save();
+    if (!ok) return landedHandover(iid, feature, sha);
   }
 
   // A failed tree check of the wipe MR holds until the operator restores the feature branch.

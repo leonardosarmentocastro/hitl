@@ -13,7 +13,8 @@
 // Commands:
 //   preflight <target> [--dry-run]   reads only
 //   next <target> [--accept-drop]    one step of a run: writes until it must wait or hand over
-//   wait <target> <iid> <sha>        polls one pipeline, reads only, back within 9 minutes
+//   wait <target> <iid> <sha> [--create-at <ISO time>]
+//                                    polls one pipeline, reads only, back within 9 minutes
 
 import { execFileSync } from "node:child_process";
 
@@ -27,7 +28,7 @@ import { waitForPipeline, waitStep } from "./wait.mjs";
 const USAGE = [
   "usage: node runtime/merge-stack/cli.mjs preflight <umbrella MR URL | !N> [--dry-run]",
   "| next <umbrella MR URL | !N> [--accept-drop]",
-  "| wait <umbrella MR URL | !N> <iid> <sha>",
+  "| wait <umbrella MR URL | !N> <iid> <sha> [--create-at <ISO time>]",
 ].join(" ");
 
 class UsageError extends Error {}
@@ -101,11 +102,17 @@ const COMMANDS = {
   wait: {
     args: 2,
     flags: [],
-    async run({ gitlab, args }) {
+    options: ["--create-at"],
+    async run({ gitlab, args, options }) {
       const [mrArg, sha] = args;
       if (!/^\d+$/.test(mrArg) || !/^[0-9a-f]{7,64}$/i.test(sha)) throw new UsageError(USAGE);
       const mrIid = Number(mrArg);
-      return waitStep(mrIid, sha, await waitForPipeline(gitlab, mrIid, sha));
+      const given = options["--create-at"];
+      const createAt = given === undefined ? undefined : Date.parse(given);
+      if (Number.isNaN(createAt)) {
+        throw new UsageError(`--create-at needs an ISO time, not ${given}. ${USAGE}`);
+      }
+      return waitStep(mrIid, sha, await waitForPipeline(gitlab, mrIid, sha, { createAt }));
     },
   },
 };
@@ -121,7 +128,9 @@ async function main(argv) {
     else if (i + 1 < given.length) options[given[i]] = given[++i];
   }
   for (const name of spec.options ?? []) {
-    if (!options[name]?.trim()) throw new UsageError(`${name} needs a value. ${USAGE}`);
+    if (given.includes(name) && !options[name]?.trim()) {
+      throw new UsageError(`${name} needs a value. ${USAGE}`);
+    }
   }
   const flags = rest.filter((a) => a.startsWith("--"));
   const args = rest.filter((a) => !a.startsWith("--"));

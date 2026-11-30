@@ -45,8 +45,15 @@ export const headOf = (dir, ref) => line(dir, ["rev-parse", `${ref}^{commit}`]);
 
 export const forkPoint = (dir, head, parentHead) => line(dir, ["merge-base", head, parentHead]);
 
-export function fingerprint(dir, from, to) {
-  const diff = git(dir, ["diff", ...DIFF, from, to]).stdout;
+/** `paths`, when given, limits the diff to those pathspecs. */
+export function fingerprint(dir, from, to, paths = []) {
+  const diff = git(dir, [
+    "diff",
+    ...DIFF,
+    from,
+    to,
+    ...(paths.length ? ["--", ...paths] : []),
+  ]).stdout;
   if (diff === "") return "";
   const id = git(dir, ["patch-id", "--stable"], { input: diff }).stdout;
   return id.trim().split(/\s+/)[0] ?? "";
