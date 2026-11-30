@@ -51,6 +51,22 @@ it("keeps CRLF bodies intact", () => {
   expect(splice(crlf(HEAD + OLD + FOLD), BLOCK).stdout).toBe(crlf(HEAD + BLOCK + "\n" + FOLD));
 });
 
+it("edits '## Needs you' on CRLF bodies: append, removal, creation", () => {
+  const crlf = (s: string) => s.replace(/\n/g, "\r\n");
+  const next = "- O1 · Title: expected 24px, measured 22px — still blocked\n";
+  const rewrite = HEAD + `## Needs you\n\n${GAP}\n${ROW}\n\n` + OLD + FOLD;
+  expect(splice(crlf(rewrite), BLOCK, next, `${ROW}\n`).stdout).toBe(
+    crlf(HEAD + `## Needs you\n\n${GAP}\n${next}\n` + BLOCK + "\n" + FOLD),
+  );
+  const removal = HEAD + `## Needs you\n\n${ROW}\n\n` + OLD + FOLD;
+  expect(splice(crlf(removal), BLOCK, "", `${ROW}\n`).stdout).toBe(
+    crlf(HEAD + BLOCK + "\n" + FOLD),
+  );
+  expect(splice(crlf(HEAD + OLD + FOLD), BLOCK, `${ROW}\n`, "").stdout).toBe(
+    crlf(HEAD + `## Needs you\n\n${ROW}\n\n` + BLOCK + "\n" + FOLD),
+  );
+});
+
 it("inserts above the fold when the body has no markers", () => {
   expect(splice(HEAD + FOLD, BLOCK).stdout).toBe(HEAD + BLOCK + "\n" + FOLD);
   expect(splice("## TL;DR\n\n- x\n", BLOCK).stdout).toBe("## TL;DR\n\n- x\n\n" + BLOCK);
