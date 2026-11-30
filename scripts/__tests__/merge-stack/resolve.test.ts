@@ -332,6 +332,23 @@ describe("a restack conflict", () => {
     expect((await record()).resolved).toEqual([]);
   });
 
+  it("continue refuses a staged edit outside the conflicted files", async () => {
+    const { step, s1 } = await conflictOnSliceOne();
+    resolveIn(step);
+    writeFileSync(join(step.worktree, "f.txt"), "edited and staged on the way past\n");
+    writeFileSync(join(step.worktree, "new.txt"), "a new staged file\n");
+    sh(step.worktree, ["add", "f.txt", "new.txt"]);
+
+    const again = await cont();
+
+    expect(again.kind, again.message).toBe("conflict");
+    expect(again.message).toContain("f.txt, new.txt");
+    expect(again.message).not.toContain("a.txt");
+    expect(rebasing(step.worktree), "still in progress").toBe(true);
+    expect(originHead(work, S1), "nothing pushed").toBe(s1);
+    expect((await record()).resolved).toEqual([]);
+  });
+
   it("a second conflict in the same restack is left for resolving too", async () => {
     commit(work, S1, { "a.txt": withLine(5, "slice five") }, "s1: a five");
     const s1 = commit(work, S1, { "a.txt": withLine(5, "slice five", withLines9()) }, "s1: a9");

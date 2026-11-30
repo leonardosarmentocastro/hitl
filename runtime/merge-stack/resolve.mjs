@@ -27,7 +27,7 @@ import { copiedPaths, presentCopies } from "./borrow.mjs";
 import { next } from "./next.mjs";
 import { readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
-import { conflictStep, pushWithLease } from "./restack.mjs";
+import { conflictStep, pushWithLease, stagedOutside } from "./restack.mjs";
 import { loadRecord, saveRecord } from "./runRecord.mjs";
 import { featureResolved } from "./umbrella.mjs";
 
@@ -68,13 +68,21 @@ function statusEntries(dir, paths = []) {
 }
 
 /**
- * Paths edited in the worktree (or new there) other than `files`. Changes only in the index are
- * the rebase's own: the commit being replayed.
+ * Paths other than `files` edited in the worktree (or new there), or staged differently from
+ * the stop (`staged`, as `stagedOutside` recorded it): what the index held there is the rebase's
+ * own, the commit being replayed. A record without `staged` checks the worktree only.
  */
-const strayEdits = (dir, files) =>
-  statusEntries(dir)
+function strayEdits(dir, files, staged) {
+  const edited = statusEntries(dir)
     .filter(({ xy, path }) => xy[1] !== " " && !files.includes(path))
     .map(({ path }) => path);
+  if (!staged) return edited;
+  const now = stagedOutside(dir, files);
+  const changed = [...new Set([...Object.keys(staged), ...Object.keys(now)])].filter(
+    (path) => staged[path] !== now[path],
+  );
+  return [...new Set([...edited, ...changed])].sort();
+}
 
 /** The note a resolution posts on its MR. */
 export const resolutionNote = ({ files, note }) =>
@@ -174,7 +182,7 @@ export async function continueRebase(ctx, { note }) {
     );
   }
 
-  const stray = strayEdits(dir, files);
+  const stray = strayEdits(dir, files, ongoing.staged);
   if (stray.length > 0) {
     return conflictStep(
       ongoing,
@@ -219,7 +227,8 @@ export async function continueRebase(ctx, { note }) {
     if (again.length === 0) {
       throw new Error(`git rebase --continue failed: ${res.stderr.trim()}`);
     }
-    record.rebaseInProgress = { ...ongoing, files: again, pending: done };
+    const staged = stagedOutside(dir, again);
+    record.rebaseInProgress = { ...ongoing, files: again, pending: done, staged };
     await save();
     return conflictStep(
       { ...ongoing, files: again },

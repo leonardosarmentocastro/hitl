@@ -235,6 +235,23 @@ export const conflictStep = ({ branch, files, iid, ontoName }, dir, message) => 
 });
 
 /**
+ * What the index stages outside the conflicted `files` at a stopped rebase, as
+ * `{ <path>: "<status> <mode> <blob>" }`: the replayed commit's own changes. `continue` refuses
+ * any staged path that differs from what was recorded at the stop.
+ */
+export function stagedOutside(dir, files) {
+  const out = git(dir, ["diff", "--cached", "--raw", "--no-renames", "-z", "HEAD"]).stdout;
+  const parts = out.split("\0");
+  const staged = {};
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, , mode, , blob, status] = parts[i].split(/[: ]/);
+    const path = parts[i + 1];
+    if (!files.includes(path)) staged[path] = `${status} ${mode} ${blob}`;
+  }
+  return staged;
+}
+
+/**
  * Record a rebase stopped on a conflict (saved before returning), and the step for it. `place`
  * is where it stopped: `restack` (step 1), `slice` (a slice's restack after a fix below it) or
  * `umbrella` (the feature branch onto a moved base). The patch-ids of the commits it replays are
@@ -243,7 +260,19 @@ export const conflictStep = ({ branch, files, iid, ontoName }, dir, message) => 
 export async function leaveConflict({ dir, record, save }, conflict) {
   const { branch, onto, from, upstream, files, iid, ontoName, place } = conflict;
   const patchIds = perCommitPatchIds(dir, upstream, from);
-  record.rebaseInProgress = { branch, onto, from, upstream, files, iid, ontoName, place, patchIds };
+  const staged = stagedOutside(dir, files);
+  record.rebaseInProgress = {
+    branch,
+    onto,
+    from,
+    upstream,
+    files,
+    iid,
+    ontoName,
+    place,
+    patchIds,
+    staged,
+  };
   await save();
   return conflictStep(conflict, dir);
 }
