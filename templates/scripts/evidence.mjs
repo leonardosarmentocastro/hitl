@@ -12,6 +12,11 @@
 //       MEMORY.md) whose frontmatter says `metadata.type: evidence-kind`; the fact's `name` is
 //       the kind's, its body holds the bullets.
 //     A missing file, heading or directory is no kinds. At most one kinds source.
+//   check --specs <spec>... --plans <plan>...
+//     Check that every obligation the specs declare is proved by exactly one plan, through the
+//     `**Proves:**` line of the plan's header block (the lines before the first line starting
+//     `## `). Print one line per plan, in argument order, `<plan>\t<ids joined by ",", in the
+//     order written, or none>`. Takes no kinds source: it needs the ids only.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -50,6 +55,13 @@
 //   evidence: O<N>: kind '<name>' is not defined in <kinds file, kinds dir, or "this repository (no kinds source given)">
 //   evidence: <kinds file>: kind heading '<the line>' is not kebab-case
 //   evidence: <kinds source>: kind '<name>' defined more than once
+//   evidence: usage: evidence.mjs check --specs <spec>... --plans <plan>...
+//   evidence: <plan>: no such file
+//   evidence: <plan>: proves O<N>, which no spec declares
+//   evidence: O<N>: no plan proves it
+//   evidence: O<N>: proved by more than one plan — <plan>, <plan>
+//   check prints a spec's refusal lines first, then each plan's in argument order, then the
+//   obligations' by id number; while a spec is refused it judges no assignment.
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -68,6 +80,8 @@ const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const NO_SOURCE = "this repository (no kinds source given)";
 const LIST_USAGE =
   "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
+const CHECK_USAGE = "evidence: usage: evidence.mjs check --specs <spec>... --plans <plan>...";
+const PROVES = "**Proves:**";
 
 class UsageError extends Error {}
 
@@ -457,17 +471,97 @@ function list(argv) {
   };
 }
 
+/** The header block of a plan: its lines before the first line starting `## `. */
+function headerBlock(lines) {
+  const end = lines.findIndex((l) => l.startsWith("## "));
+  return end === -1 ? lines : lines.slice(0, end);
+}
+
+/**
+ * The ids the `**Proves:**` line of a plan's header block names: `[]` for `none`, `null` when
+ * the header block has no readable line.
+ */
+function readProves(planPath) {
+  if (!existsSync(planPath)) return { ids: null, errors: [`evidence: ${planPath}: no such file`] };
+  let lines;
+  try {
+    lines = readLines(planPath);
+  } catch (e) {
+    return { ids: null, errors: [unreadable(planPath, e)] };
+  }
+  for (const line of headerBlock(lines)) {
+    if (!line.startsWith(`${PROVES} `)) continue;
+    const value = line.slice(PROVES.length).trim();
+    if (value === "none") return { ids: [], errors: [] };
+    if (/^O[1-9][0-9]*(, O[1-9][0-9]*)*$/.test(value))
+      return { ids: value.split(", "), errors: [] };
+  }
+  return { ids: null, errors: [] };
+}
+
+/** Whether each obligation of `specPaths` is proved by exactly one of `planPaths`. */
+function check(specPaths, planPaths) {
+  const read = readSpecs(specPaths);
+  const specOk = read.errors.length === 0;
+  const declared = new Set(read.ids);
+  const errors = [...read.errors];
+  const lines = [];
+  const provers = new Map();
+  for (const planPath of planPaths) {
+    const proves = readProves(planPath);
+    errors.push(...proves.errors);
+    if (proves.errors.length > 0) continue;
+    const ids = proves.ids ?? [];
+    lines.push(`${planPath}\t${ids.length === 0 ? "none" : ids.join(",")}`);
+    if (!specOk) continue;
+    for (const id of ids) {
+      if (!declared.has(id))
+        errors.push(`evidence: ${planPath}: proves ${id}, which no spec declares`);
+      else provers.set(id, [...(provers.get(id) ?? []), planPath]);
+    }
+  }
+  if (specOk) {
+    const byNumber = [...declared].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+    for (const id of byNumber) {
+      const plans = provers.get(id) ?? [];
+      if (plans.length === 0) errors.push(`evidence: ${id}: no plan proves it`);
+      else if (plans.length > 1)
+        errors.push(`evidence: ${id}: proved by more than one plan — ${plans.join(", ")}`);
+    }
+  }
+  return { lines, errors };
+}
+
+function checkCommand(argv) {
+  let args;
+  try {
+    args = readArgs(argv, { single: [], lists: ["specs", "plans"], flags: [] });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [CHECK_USAGE] };
+    throw e;
+  }
+  const specs = args.lists.specs ?? [];
+  const plans = args.lists.plans ?? [];
+  if (args.positional.length > 0 || specs.length === 0 || plans.length === 0)
+    return { code: 2, err: [CHECK_USAGE] };
+  const { lines, errors } = check(specs, plans);
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: lines.map((l) => `${l}\n`).join("") };
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   const result =
     sub === "list"
       ? list(rest)
-      : {
-          code: 2,
-          err: [
-            `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-          ],
-        };
+      : sub === "check"
+        ? checkCommand(rest)
+        : {
+            code: 2,
+            err: [
+              `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+            ],
+          };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
