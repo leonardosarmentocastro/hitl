@@ -396,8 +396,8 @@ with a reason.
   reaches the PR.
 - **Tools and their bounds.** The evidence agent, the implementer and the fixer have every
   tool the session has, to build and measure the slice only. Around the evidence run the
-  orchestrator checks HEAD, the branch, tracked and new files, `.claude/settings.local.json`
-  and the git hooks, each a STOP, and restores the paths a kind's **Touches** names; a script
+  orchestrator checks HEAD, the branch, tracked and new files, `.claude/settings.local.json`,
+  the git hooks and the repository's git config, each a STOP, and restores the paths a kind's **Touches** names; a script
   does the comparing (`evidence.mjs guard`). A **Touches** path that is not one file of the
   repository outside the evidence folder is refused, by the tools check before the first slice
   and again by the guard. What cannot be checked: side effects outside the repository — a

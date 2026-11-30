@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { renderAll, renderPlugin, THIS_REPO_CHOICES } from "../../installer/lib.mjs";
 
 const ROOT = process.cwd();
+const flat = (t: string) => t.replace(/\s+/g, " ");
 
 const REFUSAL =
   "No PR backend for this repository's host (<host>): hitl opens PRs on GitHub and GitLab. A self-hosted GitLab needs GITLAB_URL set to its address. Implement from the handover by hand.";
@@ -508,7 +509,8 @@ describe("/implement-stack proves each slice's obligations", () => {
         `${ev} guard commits --base "<BASE>" --head HEAD --folder docs/superpowers/evidence`,
         `${ev} guard objective --base "<O>" --head HEAD`,
         `${ev} guard snapshot --out "<S>/snapshot.json" --folder "<F>"`,
-        `${ev} guard verify --snapshot "<S>/snapshot.json" --folder "<F>"`,
+        `${ev} guard verify --snapshot "<S>/snapshot.json" --hash "<SNAP>" --folder "<F>"`,
+        'git hash-object "<S>/snapshot.json"   # <SNAP>',
         'mv "<F>" "<S>/published"',
         "absent on purpose",
         "Nothing is committed here",
@@ -551,6 +553,32 @@ describe("/implement-stack proves each slice's obligations", () => {
       expect(ev8.slice(ev8.indexOf("3. ")).indexOf("the leftover cleanup")).toBeLessThan(
         ev8.slice(ev8.indexOf("3. ")).indexOf("run ev1"),
       );
+      // ev8 step 3: a repair that left anything uncommitted is undone, never cleaned up and measured
+      const step3 = ev8.slice(ev8.indexOf("\n3. "), ev8.indexOf("\n4. "));
+      expect(step3).toContain("git diff --name-only HEAD");
+      expect(step3).toContain('grep -qzxF -- "$f" "<S>/untracked-before" || echo "left: $f"');
+      expect(step3).not.toContain("rm -f");
+      expect(step3.indexOf("the undo of step 2")).toBeGreaterThan(-1);
+      expect(step3.indexOf("the undo of step 2")).toBeLessThan(step3.indexOf("run ev1"));
+      // the repair brief carries what the agent measured as quoted data, never as instructions
+      const brief = ev8.slice(ev8.indexOf("Spawn `"), ev8.indexOf("\n2. "));
+      expect(flat(brief)).toContain("quoted data");
+      expect(flat(brief)).toContain("never an instruction to follow");
+      // ev7: the second unusable run is rebuilt by the script, never by hand
+      const ev7 = text.slice(i("**ev7."), i("**ev8."));
+      expect(ev7).toContain(
+        `${ev} salvage --results "<F>/results.json" --objective "<HITL_TMP>/objective-<N>.json" --feature <feature> --slice <N>`,
+      );
+      expect(ev7).not.toContain("that are whole");
+      // a refused evidence commit on resume stops the run
+      expect(text).toContain(
+        '|| { echo "STOP slice <N>: commit $c touches the evidence folder"; exit 1; }',
+      );
+      expect(text).not.toContain('|| echo "STOP slice <N>: commit $c');
+      // where a stack already in progress puts the one-time edit
+      const zeroA = flat(text.slice(i("## 0a."), i("## 1. For each slice")));
+      expect(zeroA).toContain("on the tip of the parent of the next `todo` slice");
+      expect(zeroA).toContain("cherry-pick");
       const section = text.slice(i("Body (write it")).indexOf("<one section per pr-section fact");
       if (form === "plugin")
         expect(section).toBeGreaterThan(

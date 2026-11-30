@@ -38,7 +38,13 @@
 //     from the file's own `feature` and `slice`. --objective also refuses what the agent may not
 //     deliver; --feature and --slice refuse a file that names another slice. --needs-you prints
 //     only the `## Needs you` lines instead: one per failing or unmeasured row (five per
-//     obligation, then a count), then each note as written.
+//     obligation, then a count), then each note, one line, its text after `- Evidence: ` inert.
+//   salvage --results <results.json> --objective <tools json> --feature <feature> --slice <N>
+//     Print, as JSON, the results of a run that was not usable twice, rebuilt from the
+//     objective: every obligation in the objective's order and with its heading; one the file
+//     holds whole and with at least one row keeps its artefacts and rows, every reason cleared;
+//     any other has no rows. feature and slice are the given ones, repair is false, and the one
+//     note names the obligations without rows. A missing or unreadable file keeps none.
 //   scan --folder <dir> [--env-file <file>]...
 //     Refuse a folder that holds a symbolic link (never followed), or a text file (no NUL byte
 //     in its first 8000 bytes) holding, as a plain substring, a value longer than eight
@@ -59,11 +65,12 @@
 //     guard snapshot --out <file> [--folder <evidence folder>] [--touches <path>]...
 //       Restore the --touches paths HEAD tracks; with --folder, refuse a tracked file that
 //       differs from HEAD outside the folder; then write `{ head, branch, settings, hooks,
-//       untracked }` to --out.
-//     guard verify --snapshot <file> --folder <evidence folder> [--touches <path>]...
-//       Restore the --touches paths again, then refuse a moved HEAD or branch, a tracked file
-//       changed outside the folder, a new untracked file outside it, and a changed
-//       .claude/settings.local.json or git hook. Ignored files are never reported.
+//       config, untracked }` to --out.
+//     guard verify --snapshot <file> --hash <blob id> --folder <evidence folder> [--touches <path>]...
+//       Refuse a snapshot whose `git hash-object` is not --hash (the id recorded when it was
+//       written). Restore the --touches paths again, then refuse a moved HEAD or branch, a
+//       tracked file changed outside the folder, a new untracked file outside it, and a changed
+//       .claude/settings.local.json, git hook or git config. Ignored files are never reported.
 //     A --touches path must be one repository-relative file outside the folder; one refusal
 //     restores nothing.
 //
@@ -122,6 +129,9 @@
 //   evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]
 //   evidence: <results.json>: <where>: <reason>
 //   evidence: --link-prefix: must end with '/'
+//   evidence: usage: evidence.mjs salvage --results <results.json> --objective <tools json> --feature <feature> --slice <N>
+//   evidence: --feature: must be kebab-case
+//   evidence: --slice: must be a positive integer
 //   evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...
 //   evidence: <file>: symlink
 //   evidence: <file>: holds the value of <KEY> from <env file>
@@ -138,11 +148,14 @@
 //   evidence: branch: changed from '<old>' to '<new>'
 //   evidence: <path>: tracked file changed outside the evidence folder
 //   evidence: <path>: new untracked file outside the evidence folder
-//   evidence: .claude/settings.local.json: changed
+//   evidence: <snapshot>: changed since it was recorded — the comparison cannot be trusted
+//   evidence: .claude/settings.local.json: changed — most likely a permission answered with "don't ask again" during the run
 //   evidence: <hook path>: git hook changed
+//   evidence: git config: changed — a setting was added, removed or changed
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -175,6 +188,8 @@ const TOOLS_USAGE =
 const EVIDENCE_ROOT = "docs/superpowers/evidence";
 const RENDER_USAGE =
   "evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]";
+const SALVAGE_USAGE =
+  "evidence: usage: evidence.mjs salvage --results <results.json> --objective <tools json> --feature <feature> --slice <N>";
 const GUARD_USAGE = "evidence: usage: evidence.mjs guard objective|commits|snapshot|verify ...";
 const OBJECTIVE_USAGE =
   "evidence: usage: evidence.mjs guard objective --base <commit> --head <commit> --specs <spec>... --plans <plan>... [--kinds-file <path>]";
@@ -183,7 +198,7 @@ const COMMITS_USAGE =
 const SNAPSHOT_USAGE =
   "evidence: usage: evidence.mjs guard snapshot --out <file> [--folder <evidence folder>] [--touches <path>]...";
 const VERIFY_USAGE =
-  "evidence: usage: evidence.mjs guard verify --snapshot <file> --folder <evidence folder> [--touches <path>]...";
+  "evidence: usage: evidence.mjs guard verify --snapshot <file> --hash <blob id> --folder <evidence folder> [--touches <path>]...";
 const SETTINGS = ".claude/settings.local.json";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const OPEN_MARK = "<!-- evidence -->";
@@ -928,6 +943,11 @@ function loadResults(path) {
     if (e instanceof SyntaxError) return { errors: [`evidence: ${path}: not valid JSON`] };
     return { errors: [unreadable(path, e)] };
   }
+  return validateResults(data, path);
+}
+
+/** `loadResults`' checks on parsed `data`; `path` names it in the lines. */
+function validateResults(data, path) {
   const errors = [];
   const fail = (where, reason) => errors.push(`evidence: ${path}: ${where}: ${reason}`);
   if (!isObject(data)) return { errors: [`evidence: ${path}: not a results object`] };
@@ -954,6 +974,7 @@ function loadResults(path) {
   else
     data.notes.forEach((n, i) => {
       if (!n.startsWith(NOTE_PREFIX)) fail(`notes[${i}]`, `must start with '${NOTE_PREFIX}'`);
+      else if (/[\r\n]/.test(n)) fail(`notes[${i}]`, "must be one line");
       else text(n, `notes[${i}]`);
     });
   if (!Array.isArray(data.obligations)) fail("obligations", "must be an array");
@@ -1014,17 +1035,26 @@ function loadResults(path) {
   return errors.length > 0 ? { errors } : { results: data, errors };
 }
 
-/** What only the orchestrator writes, and the obligations, checked against a frozen objective. */
-function checkObjective(path, results, objectivePath) {
-  if (!existsSync(objectivePath)) return [`evidence: ${objectivePath}: no such file`];
+/** A frozen objective (the tools check's JSON): `{ objective }`, or the lines refusing it. */
+function loadObjective(objectivePath) {
+  if (!existsSync(objectivePath)) return { errors: [`evidence: ${objectivePath}: no such file`] };
   let objective;
   try {
     objective = JSON.parse(readFileSync(objectivePath, "utf8"));
   } catch {
-    return [`evidence: ${objectivePath}: not valid JSON`];
+    return { errors: [`evidence: ${objectivePath}: not valid JSON`] };
   }
   if (!isObject(objective) || !Array.isArray(objective.obligations))
-    return [`evidence: ${objectivePath}: not an objective — no 'obligations' array`];
+    return {
+      errors: [`evidence: ${objectivePath}: not an objective — no 'obligations' array`],
+    };
+  return { objective, errors: [] };
+}
+
+/** What only the orchestrator writes, and the obligations, checked against a frozen objective. */
+function checkObjective(path, results, objectivePath) {
+  const { objective, errors: bad } = loadObjective(objectivePath);
+  if (bad.length > 0) return bad;
   const errors = [];
   const fail = (where, reason) => errors.push(`evidence: ${path}: ${where}: ${reason}`);
   const wanted = objective.obligations.map((o) => o.id);
@@ -1032,6 +1062,8 @@ function checkObjective(path, results, objectivePath) {
   for (const id of wanted) if (!got.includes(id)) fail(id, "in the objective, not in the results");
   for (const o of results.obligations) {
     if (!wanted.includes(o.id)) fail(o.id, "not in the objective");
+    else if (objective.obligations.find((w) => w.id === o.id).heading !== o.heading)
+      fail(`${o.id}: heading`, "differs from the objective's");
     if (o.rows.length === 0) fail(o.id, "no rows");
     o.rows.forEach((r, k) => {
       if (r.reason !== "") fail(`${o.id}: rows[${k}].reason`, "only the orchestrator writes this");
@@ -1107,7 +1139,10 @@ function needsYouLines(results) {
     lines.push(...open.slice(0, 5).map((r) => needsYouLine(o.id, r)));
     if (open.length > 5) lines.push(`- ${o.id} · and ${open.length - 5} more — see Evidence`);
   }
-  return [...lines, ...results.notes];
+  return [
+    ...lines,
+    ...results.notes.map((n) => `${NOTE_PREFIX}${escapeCell(n.slice(NOTE_PREFIX.length))}`),
+  ];
 }
 
 function render(argv) {
@@ -1162,6 +1197,73 @@ function render(argv) {
     return { code: 0, out: lines.map((l) => `${l}\n`).join("") };
   }
   return { code: 0, out: evidenceBlock(results, prefix) };
+}
+
+/**
+ * The results of a run that was not usable twice, rebuilt from the objective: every obligation
+ * of the objective in its order, with its heading; one the file holds whole, with at least one
+ * row, keeps its artefacts and rows, every reason cleared; any other is written without rows.
+ * `feature`, `slice`, `repair` and `notes` are the orchestrator's — the file's are dropped — and
+ * the one note names the obligations written without rows.
+ */
+function salvage(argv) {
+  let args;
+  try {
+    args = readArgs(argv, {
+      single: ["results", "objective", "feature", "slice"],
+      lists: [],
+      flags: [],
+    });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [SALVAGE_USAGE] };
+    throw e;
+  }
+  const one = (name) => args.single[name] ?? [];
+  if (
+    args.positional.length > 0 ||
+    ["results", "objective", "feature", "slice"].some((n) => one(n).length !== 1)
+  )
+    return { code: 2, err: [SALVAGE_USAGE] };
+  const path = one("results")[0];
+  const feature = one("feature")[0];
+  const slice = Number(one("slice")[0]);
+  const errors = [];
+  if (!KEBAB.test(feature)) errors.push("evidence: --feature: must be kebab-case");
+  if (!/^[1-9][0-9]*$/.test(one("slice")[0]))
+    errors.push("evidence: --slice: must be a positive integer");
+  const { objective, errors: bad } = loadObjective(one("objective")[0]);
+  errors.push(...bad);
+  if (errors.length > 0) return { code: 2, err: errors };
+  let data = null;
+  try {
+    data = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    data = null; // missing, unreadable or not JSON: nothing in it is whole
+  }
+  const found = isObject(data) && Array.isArray(data.obligations) ? data.obligations : [];
+  const unmeasured = [];
+  const obligations = objective.obligations.map(({ id, heading }) => {
+    const same = found.filter((o) => isObject(o) && o.id === id);
+    if (same.length === 1 && Array.isArray(same[0].rows) && same[0].rows.length > 0) {
+      const o = {
+        ...same[0],
+        heading,
+        rows: same[0].rows.map((r) => (isObject(r) ? { ...r, reason: "" } : r)),
+      };
+      const whole = { version: 1, feature, slice, repair: false, notes: [], obligations: [o] };
+      if (validateResults(whole, path).errors.length === 0) return o;
+    }
+    unmeasured.push(id);
+    return { id, heading, artefacts: [], rows: [] };
+  });
+  const notes =
+    unmeasured.length > 0
+      ? [
+          `${NOTE_PREFIX}the run produced nothing usable for ${unmeasured.join(", ")}, twice — shown as not measured.`,
+        ]
+      : [];
+  const out = { version: 1, feature, slice, repair: false, notes, obligations };
+  return { code: 0, out: `${JSON.stringify(out, null, 2)}\n` };
 }
 
 /**
@@ -1432,6 +1534,18 @@ function hooksOf() {
   return hooks;
 }
 
+/**
+ * A hash of the repository's own git config (`--local`, and `--worktree`, which reads as
+ * `--local` where per-worktree config is off): a setting such as core.fsmonitor or
+ * core.sshCommand runs a program on later git commands.
+ */
+function configOf() {
+  const list = (scope) => gitTry(["config", scope, "--list", "-z"]).out;
+  return createHash("sha256")
+    .update(`${list("--local")}\0\0${list("--worktree")}`)
+    .digest("hex");
+}
+
 /** Tracked files that differ from `commit` in the working tree, outside `folder`. */
 function trackedChanges(commit, folder) {
   return zList(git(["diff", "-z", "--name-only", commit])).filter((p) => !inFolder(p, folder));
@@ -1476,6 +1590,7 @@ function guardSnapshot(argv) {
     branch: branch.ok ? branch.out.trim() : "",
     settings: hashOf(SETTINGS),
     hooks: hooksOf(),
+    config: configOf(),
     untracked: untrackedFiles(),
   };
   writeFileSync(out, `${JSON.stringify(state)}\n`);
@@ -1484,12 +1599,17 @@ function guardSnapshot(argv) {
 
 /** Restore the declared paths, then compare the tree with the snapshot. */
 function guardVerify(argv) {
-  const args = guardArgs(argv, { single: ["snapshot", "folder", "touches"], lists: [], flags: [] });
+  const args = guardArgs(argv, {
+    single: ["snapshot", "hash", "folder", "touches"],
+    lists: [],
+    flags: [],
+  });
   const one = (n) => args?.single[n] ?? [];
   if (
     args === null ||
     args.positional.length > 0 ||
     one("snapshot").length !== 1 ||
+    one("hash").length !== 1 ||
     one("folder").length !== 1
   )
     return { code: 2, err: [VERIFY_USAGE] };
@@ -1497,6 +1617,15 @@ function guardVerify(argv) {
   const folder = one("folder")[0].replace(/\/+$/, "");
   if (!existsSync(snapPath))
     return { code: 2, err: [`evidence: ${one("snapshot")[0]}: no such file`] };
+  // the file sits where the agent being guarded could write: only the id the orchestrator
+  // recorded when it was written says it is the same file
+  if (git(["hash-object", "--", snapPath]) !== one("hash")[0])
+    return {
+      code: 2,
+      err: [
+        `evidence: ${one("snapshot")[0]}: changed since it was recorded — the comparison cannot be trusted`,
+      ],
+    };
   let before;
   try {
     before = JSON.parse(readFileSync(snapPath, "utf8"));
@@ -1519,7 +1648,12 @@ function guardVerify(argv) {
   for (const p of untrackedFiles())
     if (!known.has(p) && !inFolder(p, folder))
       errors.push(`evidence: ${p}: new untracked file outside the evidence folder`);
-  if (hashOf(SETTINGS) !== before.settings) errors.push(`evidence: ${SETTINGS}: changed`);
+  if (hashOf(SETTINGS) !== before.settings)
+    errors.push(
+      `evidence: ${SETTINGS}: changed — most likely a permission answered with "don't ask again" during the run`,
+    );
+  if (configOf() !== before.config)
+    errors.push("evidence: git config: changed — a setting was added, removed or changed");
   const hooks = hooksOf();
   for (const p of [...new Set([...Object.keys(before.hooks), ...Object.keys(hooks)])].sort())
     if (hooks[p] !== before.hooks[p]) errors.push(`evidence: ${p}: git hook changed`);
@@ -1548,16 +1682,18 @@ function main(argv) {
           ? tools(rest)
           : sub === "render"
             ? render(rest)
-            : sub === "scan"
-              ? scan(rest)
-              : sub === "guard"
-                ? guard(rest)
-                : {
-                    code: 2,
-                    err: [
-                      `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-                    ],
-                  };
+            : sub === "salvage"
+              ? salvage(rest)
+              : sub === "scan"
+                ? scan(rest)
+                : sub === "guard"
+                  ? guard(rest)
+                  : {
+                      code: 2,
+                      err: [
+                        `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                      ],
+                    };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);

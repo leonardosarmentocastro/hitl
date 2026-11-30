@@ -308,7 +308,8 @@ describe.each([
       const r = shim(["blob-url", SHA]);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe(`https://github.com/o/r/raw/${SHA}/\n`);
-      expect(r.calls).toEqual(["repo view --json url --jq .url"]);
+      // the repository of the push remote, never gh's default one (a fork's upstream)
+      expect(r.calls).toEqual(["repo view git@github.com:o/r.git --json url --jq .url"]);
     });
     it("blob-url exits 1 without a full sha, calling nothing, and 2 when gh fails", () => {
       for (const args of [

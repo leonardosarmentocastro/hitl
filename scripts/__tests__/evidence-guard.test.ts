@@ -277,12 +277,17 @@ const snapshot = (dir: string, ...touches: string[]) => {
     ),
   };
 };
+/** The snapshot's git blob id, which the orchestrator records when ev3 writes it. */
+const idOf = (out: string) =>
+  execFileSync("git", ["hash-object", out], { encoding: "utf8" }).trim();
 const verify = (dir: string, out: string, ...touches: string[]) =>
   guard(
     dir,
     "verify",
     "--snapshot",
     out,
+    "--hash",
+    idOf(out),
     "--folder",
     FOLDER,
     ...touches.flatMap((t) => ["--touches", t]),
@@ -299,6 +304,7 @@ describe("guard snapshot and verify", () => {
     expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
     expect(Object.keys(JSON.parse(readFileSync(out, "utf8"))).sort()).toEqual([
       "branch",
+      "config",
       "head",
       "hooks",
       "settings",
@@ -363,6 +369,11 @@ describe("guard snapshot and verify", () => {
       (dir: string) => put(dir, ".git/hooks/pre-commit", "#!/bin/sh\n"),
       "pre-commit: git hook changed",
     ],
+    [
+      "a change to the repository's git config",
+      (dir: string) => git(dir, "config", "core.sshCommand", "/tmp/evil"),
+      "evidence: git config: changed",
+    ],
   ])("verify refuses %s", (_name, act, line) => {
     const dir = tree(),
       { out } = snapshot(dir);
@@ -372,6 +383,31 @@ describe("guard snapshot and verify", () => {
     expect(v.stdout).toBe("");
     expect(v.stderr.trim().split("\n")).toHaveLength(1);
     expect(v.stderr).toContain(line);
+  });
+
+  it("verify names the likely cause of a changed settings file", () => {
+    const dir = tree(),
+      { out } = snapshot(dir);
+    put(dir, ".claude/settings.local.json", "{}");
+    expect(verify(dir, out).stderr).toContain("don't ask again");
+  });
+
+  it("verify refuses a snapshot rewritten after it was recorded", () => {
+    const dir = tree(),
+      { out } = snapshot(dir);
+    const id = idOf(out);
+    const head = commit(dir, { "src/a.txt": "unreviewed\n" }, "feat: planted");
+    const snap = JSON.parse(readFileSync(out, "utf8"));
+    writeFileSync(out, `${JSON.stringify({ ...snap, head })}\n`);
+    const v = guard(dir, "verify", "--snapshot", out, "--hash", id, "--folder", FOLDER);
+    expect(v.status).toBe(2);
+    expect(v.stdout).toBe("");
+    expect(v.stderr.trim()).toBe(
+      `evidence: ${out}: changed since it was recorded — the comparison cannot be trusted`,
+    );
+    expect(guard(dir, "verify", "--snapshot", out, "--folder", FOLDER).stderr).toContain(
+      "evidence: usage: evidence.mjs guard verify",
+    );
   });
 
   it("verify notices a settings link that points nowhere", () => {
