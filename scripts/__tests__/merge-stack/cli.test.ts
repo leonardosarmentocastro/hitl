@@ -104,6 +104,14 @@ describe("merge-stack cli preflight", () => {
     expect(umbrellaMerge).toBeGreaterThan(wipeMerge);
     expect(writes).toContain("mark !15 ready");
     expect(writes).toContain("restack the wipe commit onto feat/x");
+    const slice2Retarget = writes.indexOf("retarget: !12 (feat/x-slice-2) to feat/x");
+    expect(slice2Retarget).toBeGreaterThan(
+      writes.indexOf("merge: !11 (feat/x-slice-1) into feat/x"),
+    );
+    expect(slice2Retarget).toBeLessThan(writes.indexOf("merge: !12 (feat/x-slice-2) into feat/x"));
+    const wipeRetarget = writes.indexOf("retarget: !15 (feat/x-wipe) to feat/x");
+    expect(wipeRetarget).toBeGreaterThan(writes.indexOf("restack the wipe commit onto feat/x"));
+    expect(wipeRetarget).toBeLessThan(writes.indexOf("mark !15 ready"));
     expect(writes.indexOf("merge: !12 (feat/x-slice-2) into feat/x")).toBeLessThan(wipeMerge);
     expect(step.message).toContain(`Writes a run would make:\n${writes.join("\n")}`);
   });

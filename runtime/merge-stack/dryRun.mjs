@@ -4,7 +4,7 @@
 /**
  * @param {{ umbrella: { iid: number; source: string; target: string };
  *   slices: { iid: number; source: string; state: string }[]; merged: number;
- *   wipe: { iid: number; state: string; draft: boolean } | null }} stack
+ *   wipe: { iid: number; source: string; state: string; draft: boolean } | null }} stack
  * @returns {string[]}
  */
 export function planWrites(stack) {
@@ -23,10 +23,18 @@ export function planWrites(stack) {
   open.forEach((slice, i) => {
     writes.push(`merge: !${slice.iid} (${slice.source}) into ${feature}`);
     const next = open[i + 1];
-    if (next) writes.push(`restack: ${next.source} onto ${feature}`);
+    if (next) {
+      writes.push(
+        `restack: ${next.source} onto ${feature}`,
+        `retarget: !${next.iid} (${next.source}) to ${feature}`,
+      );
+    }
   });
   if (wipe?.state === "opened") {
-    writes.push(`restack the wipe commit onto ${feature}`);
+    writes.push(
+      `restack the wipe commit onto ${feature}`,
+      `retarget: !${wipe.iid} (${wipe.source}) to ${feature}`,
+    );
     if (wipe.draft) writes.push(`mark !${wipe.iid} ready`);
     writes.push(`merge !${wipe.iid}`);
   }

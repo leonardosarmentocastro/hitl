@@ -35,8 +35,10 @@ Expected:
 - The context step exits 0, `Host: gitlab`; the token is set.
 - `preflight '!3' --dry-run` prints `kind: "plan"`. Its message lists slices `!1` and `!2`,
   `wipe: !4 (feat/demo-wipe) opened, draft`, `approval reset on push: unverified (the token
-  cannot read it)`, then `Writes a run would make:`, with `merge !4` before
-  `merge: !3 (feat/demo) into main`.
+  cannot read it)`, then `Writes a run would make:`, with
+  `retarget: !2 (feat/demo-slice-2) to feat/demo` after `merge: !1 (feat/demo-slice-1) into
+  feat/demo`, `retarget: !4 (feat/demo-wipe) to feat/demo` before `mark !4 ready`, and
+  `merge !4` before `merge: !3 (feat/demo) into main`.
 - `$W/requests.log` holds only `GET` lines, and nothing printed contains `glpat-dry-run`.
 - Without `--dry-run`: `Running a merge is not available yet: only --dry-run.`
 
