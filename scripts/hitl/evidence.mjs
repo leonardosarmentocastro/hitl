@@ -20,7 +20,9 @@
 //     The line's value is `none` or ids `O<N>` separated by commas, each id once; surrounding
 //     whitespace, a trailing `\r`, spaces around commas and one trailing period are ignored;
 //     `none` and ids are case-sensitive. A plan without the line reads as `none` only when every
-//     spec is in the "none" form. "No plan proves it" waits until every plan's line was read.
+//     spec is in the "none" form. "No plan proves it" waits until every plan's line was read: it
+//     is held back while a plan is missing, unreadable or refused. A plan given twice, under any
+//     spelling, is read once.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -255,25 +257,29 @@ function parseBullets(body, known) {
   return { parts, unknown, twice };
 }
 
+/** `paths` with every path that resolves to an earlier one's file left out (first spelling kept). */
+function once(paths) {
+  const seen = new Set();
+  return paths.filter((p) => {
+    let key = resolve(p);
+    try {
+      key = realpathSync(p);
+    } catch {
+      // a missing or unreadable path is kept under its resolved spelling; its reader reports it
+    }
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * `parseSpec` on every path, paths that resolve to the same file read once under the first
  * spelling, then the check that no id is declared twice. `errors` is every
  * reason; `general` leaves out the ones an obligation carries in its own `errors`.
  */
 function readSpecs(paths) {
-  const seen = new Set();
-  const unique = paths.filter((p) => {
-    let key = resolve(p);
-    try {
-      key = realpathSync(p);
-    } catch {
-      // a missing or unreadable path is kept under its resolved spelling; parseSpec reports it
-    }
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  const specs = unique.map(parseSpec);
+  const specs = once(paths).map(parseSpec);
   const errors = specs.flatMap((s) => s.errors);
   const general = specs.flatMap((s) => s.general);
   const where = new Map();
@@ -554,7 +560,7 @@ function check(specPaths, planPaths) {
   const lines = [];
   const provers = new Map();
   let unread = false;
-  for (const planPath of planPaths) {
+  for (const planPath of once(planPaths)) {
     // While a spec is refused, a plan without the line is not judged: only its own reading is.
     const proves = specOk ? planProves(planPath, everySpecNone) : readProves(planPath);
     errors.push(...proves.errors);

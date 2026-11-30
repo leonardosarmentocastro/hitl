@@ -2,7 +2,7 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
@@ -181,15 +181,40 @@ describe("evidence check", () => {
       [usage],
     );
   });
-  it("every fixture plan carries the line in its header block", () => {
+  it("reads a plan given twice, under any spelling, once", () => {
+    const s = spec(ob(1));
+    const a = plan("**Proves:** O1, O9");
+    const again = relative(ROOT, a); // the same file, another spelling
+    expectRefused(run([s], [a, again]), [`evidence: ${a}: proves O9, which no spec declares`]);
+    const b = plan("**Proves:** O1");
+    expectOk(run([s], [b, b]), [`${b}\tO1`]);
+  });
+
+  it("holds back 'no plan proves it' while a plan is missing", () => {
+    const absent = join(DIR, "absent-too.md");
+    expectRefused(run([spec(ob(1))], [plan("**Proves:** none"), absent]), [
+      `evidence: ${absent}: no such file`,
+    ]);
+  });
+
+  it("the fixture spec and plans plant exactly two refusals", () => {
     const dir = join(ROOT, "templates/claude/fixtures");
-    const plans = [
-      "plans/2026-09-06-spec-fixture-slice-1-schema.md",
-      "plans/2026-09-06-spec-fixture-slice-2-api.md",
-      "slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
-    ].map((f) => join(dir, f));
-    const r = run([spec(ob(1))], plans);
-    expect(r.stderr).not.toContain("no '**Proves:**' line");
-    expect(r.stderr).toContain("proves O9, which no spec declares");
+    const api = join(dir, "plans/2026-09-06-spec-fixture-slice-2-api.md");
+    const plans = [join(dir, "plans/2026-09-06-spec-fixture-slice-1-schema.md"), api];
+    const r = run([join(dir, "spec-fixture-design.md")], plans);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.stderr.trim().split("\n")).toEqual([
+      `evidence: ${api}: proves O9, which no spec declares`,
+      "evidence: O2: no plan proves it",
+    ]);
+  });
+
+  it("the slice fixture plan carries the line in its header block", () => {
+    const p = join(
+      ROOT,
+      "templates/claude/fixtures/slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
+    );
+    expect(run([spec(NONE)], [p]).stderr).not.toContain("no '**Proves:**' line");
   });
 });
