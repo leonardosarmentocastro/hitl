@@ -76,7 +76,8 @@ Running a merge is not available yet: only --dry-run.
 
 ## Never
 
-- Approve an MR, take one out of Draft, or change a project setting.
+- Approve an MR, take a slice MR or the umbrella out of Draft, or change a project setting
+  (the wipe MR is generated; the run marks it ready itself).
 - Edit an MR's description (the stack table included): when one is wrong, hand over with the
   exact text it should hold.
 - Touch an MR outside the stack, or skip a slice.
