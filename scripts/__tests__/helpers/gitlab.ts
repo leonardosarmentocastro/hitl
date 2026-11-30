@@ -14,8 +14,14 @@ export type GitlabState = {
   failFromPage?: number;
   htmlFromPage?: number;
   mergeRequests: Record<string, unknown>[];
-  approvals: Record<string, { approved_by: { user: { username: string } }[] }>;
+  approvals: Record<string, { approved_by?: { user: { username: string } }[]; approved?: boolean }>;
   discussions: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p — the project record (`project` above is its url-encoded id). */
+  projectRecord?: Record<string, unknown>;
+  protectedBranches?: Record<string, unknown>[];
+  /** GET /projects/:p/approvals; "forbidden" answers 403. */
+  projectApprovals?: Record<string, unknown> | "forbidden";
+  notes?: Record<string, Record<string, unknown>[]>;
 };
 
 export type Req = {

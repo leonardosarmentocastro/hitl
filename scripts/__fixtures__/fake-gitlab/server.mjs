@@ -6,8 +6,11 @@
 //   { mode?: "ok"|"fail"|"redirect", project?: <url-encoded id, default "g%2Fr">,
 //     failFromPage?: n (a paged list answers 500 from page n on),
 //     htmlFromPage?: n (a paged list answers 200 with an HTML body from page n on),
-//     mergeRequests: MR[], approvals: { [iid]: { approved_by: [{ user: { username } }] } },
-//     discussions: { [iid]: Discussion[] } }
+//     mergeRequests: MR[],
+//     approvals: { [iid]: { approved_by?: [{ user: { username } }], approved?: boolean } },
+//     discussions: { [iid]: Discussion[] }, notes?: { [iid]: Note[] },
+//     projectRecord?: Project (GET /projects/:p), protectedBranches?: ProtectedBranch[],
+//     projectApprovals?: ProjectApprovals | "forbidden" (GET /projects/:p/approvals; 403) }
 // with MR and Discussion in GitLab's REST shape. Every request appends one JSON line to the
 // log: { method, path, query, token, body } (body parsed as JSON when it is). Writes —
 // POST merge_requests, PUT merge_requests/:iid, POST merge_requests/:iid/notes — rewrite the
@@ -88,6 +91,17 @@ function handle(req, res, bodyText) {
   const rest = parts.slice(4);
   const mrs = state.mergeRequests ?? [];
 
+  if (req.method === "GET" && rest.length === 0) {
+    return send(res, 200, state.projectRecord ?? { squash_option: "default_off" });
+  }
+  if (req.method === "GET" && rest.length === 1 && rest[0] === "protected_branches") {
+    return sendPage(res, state.protectedBranches ?? [], query, state);
+  }
+  if (req.method === "GET" && rest.length === 1 && rest[0] === "approvals") {
+    if (state.projectApprovals === "forbidden") return send(res, 403, { message: "403 Forbidden" });
+    return send(res, 200, state.projectApprovals ?? { reset_approvals_on_push: false });
+  }
+
   if (req.method === "GET" && rest.length === 1 && rest[0] === "merge_requests") {
     const labelsWanted = query.labels ? query.labels.split(",") : [];
     const items = mrs.filter(
@@ -139,7 +153,14 @@ function handle(req, res, bodyText) {
     if (!mr) return send(res, 404, { message: "404 Not found" });
     if (req.method === "GET" && rest.length === 2) return send(res, 200, mr);
     if (req.method === "GET" && rest[2] === "approvals" && rest.length === 3) {
-      return send(res, 200, state.approvals?.[iid] ?? { approved_by: [] });
+      return send(res, 200, {
+        approved_by: [],
+        approved: false,
+        ...(state.approvals?.[iid] ?? {}),
+      });
+    }
+    if (req.method === "GET" && rest[2] === "notes" && rest.length === 3) {
+      return sendPage(res, state.notes?.[iid] ?? [], query, state);
     }
     if (req.method === "GET" && rest[2] === "discussions" && rest.length === 3) {
       return sendPage(res, state.discussions?.[iid] ?? [], query, state);
