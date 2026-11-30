@@ -14,8 +14,28 @@ export type GitlabState = {
   failFromPage?: number;
   htmlFromPage?: number;
   mergeRequests: Record<string, unknown>[];
-  approvals: Record<string, { approved_by: { user: { username: string } }[] }>;
+  approvals: Record<string, { approved_by?: { user: { username: string } }[]; approved?: boolean }>;
   discussions: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p — the project record (`project` above is its url-encoded id). */
+  projectRecord?: Record<string, unknown>;
+  protectedBranches?: Record<string, unknown>[];
+  /** GET /projects/:p/approvals; "forbidden" answers 403. */
+  projectApprovals?: Record<string, unknown> | "forbidden" | "missing";
+  notes?: Record<string, Record<string, unknown>[]>;
+  /** GET /user — the token's own user; default { id: 1, username: "hitl" }. */
+  user?: Record<string, unknown>;
+  /** PUT .../merge answers these, one per call, before it merges. */
+  mergeScript?: Record<string, { status: number; message: string }[]>;
+  /** A bare repository a merge squashes the source branch into the target of. */
+  bare?: string;
+  /** POST /projects/:p/pipeline answers this instead of creating one. */
+  createPipeline?: { status: number; message: unknown };
+  /** GET .../merge_requests/:iid/pipelines, newest first. */
+  pipelines?: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p/pipelines/:id/jobs, by pipeline id. */
+  jobs?: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p/jobs/:id/trace, plain text, by job id. */
+  traces?: Record<string, string>;
 };
 
 export type Req = {

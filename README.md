@@ -204,6 +204,9 @@ you confirm a summary of what the grill settled, and the brainstorm writes the s
   before the umbrella PR.
 - **`/hitl:cleanup`** removes a finished feature's worktree and branches, and tells you if
   the documents reached your main branch because the wipe PR did not merge first.
+- **`/hitl:merge-stack <umbrella MR URL | !N>`** merges a stack on GitLab bottom up: the
+  slices into the feature branch, then the wipe MR, then the umbrella. `--dry-run` shows
+  the plan, or why the stack cannot run, and changes nothing.
 
 In a repository that did run `/hitl:init`, `/hitl:brainstorming` and `/hitl:grill-me` follow
 that repository's own rules instead.
