@@ -116,6 +116,23 @@ describe("borrow", () => {
     expect(copiedPaths(dir), "still listed, so a commit of one is still refused").toEqual(paths);
   });
 
+  it("copies .env among more loose ignored files than one command line holds", () => {
+    // About 2.4 MB of paths, over Linux's 2 MB limit on one command's arguments.
+    writeFileSync(join(work, ".git", "info", "exclude"), ".env\n.env.*\nnode_modules/\n*.cache\n");
+    mkdirSync(join(work, "cache"));
+    for (let i = 0; i < 12000; i++) {
+      writeFileSync(
+        join(work, "cache", `${String(i).padStart(5, "0")}${"x".repeat(180)}.cache`),
+        "",
+      );
+    }
+    const dir = worktree();
+
+    const paths = borrow(work, dir);
+
+    expect(paths).toEqual([".env", ".env.local", "node_modules", "web/node_modules"]);
+  });
+
   it("a .worktreeinclude decides what is copied", () => {
     writeFileSync(join(work, ".worktreeinclude"), "config/local.json\n");
     const dir = worktree();

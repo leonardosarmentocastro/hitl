@@ -37,6 +37,28 @@ const there = (path) => {
 
 const nul = (out) => out.split("\0").filter(Boolean);
 
+/** Bytes of paths per git call: well under Linux's 2 MB limit on one command's arguments. */
+const BATCH_BYTES = 128 * 1024;
+
+/** `paths` in runs short enough for one command line, as `xargs` splits them. */
+function batches(paths) {
+  const out = [];
+  let run = [];
+  let size = 0;
+  for (const path of paths) {
+    const bytes = Buffer.byteLength(path) + 1;
+    if (run.length > 0 && size + bytes > BATCH_BYTES) {
+      out.push(run);
+      run = [];
+      size = 0;
+    }
+    run.push(path);
+    size += bytes;
+  }
+  if (run.length > 0) out.push(run);
+  return out;
+}
+
 /** The paths `borrow` created in `dir` (listed, whether or not they are still there). */
 export function copiedPaths(dir) {
   const file = listFile(dir);
@@ -62,21 +84,20 @@ export function borrow(repoRoot, dir) {
   const include = existsSync(join(repoRoot, ".worktreeinclude"))
     ? ["-X", ".worktreeinclude"]
     : ["-x", ".env", "-x", ".env.*"];
-  const chosen =
-    files.length === 0
-      ? []
-      : nul(
-          git(repoRoot, [
-            "--literal-pathspecs",
-            "ls-files",
-            "-z",
-            "-o",
-            "-i",
-            ...include,
-            "--",
-            ...files,
-          ]).stdout,
-        );
+  const chosen = batches(files).flatMap((batch) =>
+    nul(
+      git(repoRoot, [
+        "--literal-pathspecs",
+        "ls-files",
+        "-z",
+        "-o",
+        "-i",
+        ...include,
+        "--",
+        ...batch,
+      ]).stdout,
+    ),
+  );
 
   const made = [];
   for (const path of chosen) {
