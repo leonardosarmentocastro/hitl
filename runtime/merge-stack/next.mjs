@@ -17,6 +17,10 @@
 // rebase a session left stopped is aborted here and its restack starts again. A red pipeline is a
 // `red` step for up to three fixes per MR (`fixes.mjs`), then a hand-over.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { unborrow } from "./borrow.mjs";
 import {
   closeWorktree,
   contains,
@@ -26,6 +30,7 @@ import {
   openWorktree,
   treeOf,
   worktreeName,
+  worktreePath,
 } from "./git.mjs";
 import { MAX_FIXES, failedJobs, fixOf, redStep } from "./fixes.mjs";
 import { commitOf, mergeSlice, retargetNext } from "./mergeSlice.mjs";
@@ -172,6 +177,10 @@ async function run(ctx, opened) {
   const { gitlab, repoRoot, umbrellaIid, acceptDrop = false, now = Date.now } = ctx;
   const webBase = ctx.webBase ?? "";
   const stamp = () => new Date(now()).toISOString();
+
+  // Setup files a crashed session left copied into the worktree go first, before any push.
+  const leftover = worktreePath(worktreeName(repoRoot, umbrellaIid));
+  if (existsSync(join(leftover, ".git"))) unborrow(leftover);
 
   const stack = await readStack(gitlab, umbrellaIid);
   const umbrellaMerged = stack.umbrella.state === "merged";

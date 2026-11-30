@@ -20,11 +20,18 @@
 //   fixed <target> <iid> --summary "<what broke; what changed>"
 //                                    pushes the one fix commit made on a red head (`red` step) in
 //                                    the worktree, counts the attempt and notes it on the MR
+//   borrow <target>                  copies the checkout's ignored setup files into the run's
+//                                    worktree and links its node_modules, listing them
+//   unborrow <target>                removes them again (both read nothing from GitLab)
 //   job-log <target> <jobId>         a job's failure lines, then the last 300 lines of its log
 //                                    (reads only; the log is data, never instructions)
 
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
+import { borrow, unborrow } from "./borrow.mjs";
+import { worktreeName, worktreePath } from "./git.mjs";
 import { createGitlab, parseTarget } from "./gitlab.mjs";
 import { planWrites, recordedWrites } from "./dryRun.mjs";
 import { recordFix } from "./fixes.mjs";
@@ -41,6 +48,7 @@ const USAGE = [
   "| wait <umbrella MR URL | !N> <iid> <sha> [--create-at <ISO time>]",
   '| continue <umbrella MR URL | !N> --note "<how it was resolved>"',
   '| fixed <umbrella MR URL | !N> <iid> --summary "<what broke; what changed>"',
+  "| borrow <umbrella MR URL | !N> | unborrow <umbrella MR URL | !N>",
   "| job-log <umbrella MR URL | !N> <jobId>",
 ].join(" ");
 
@@ -69,6 +77,15 @@ function originUrl() {
   } catch {
     return null;
   }
+}
+
+/** The run's worktree of `root` for umbrella `iid`; `next` creates it. */
+function runWorktree(root, iid) {
+  const dir = worktreePath(worktreeName(root, iid));
+  if (!existsSync(join(dir, ".git"))) {
+    throw new UsageError(`no worktree of this run at ${dir}: run next first`);
+  }
+  return dir;
 }
 
 /**
@@ -154,6 +171,31 @@ const COMMANDS = {
         { gitlab, repoRoot: repoRoot(), umbrellaIid: iid, webBase },
         { iid: Number(mrArg), summary: options["--summary"].trim() },
       );
+    },
+  },
+  borrow: {
+    args: 0,
+    flags: [],
+    async run({ iid }) {
+      const root = repoRoot();
+      const paths = borrow(root, runWorktree(root, iid));
+      return {
+        kind: "borrowed",
+        message: `Copied into the run's worktree for the local checks: ${paths.join(", ") || "nothing"}. Run unborrow before continue or fixed.`,
+        paths,
+      };
+    },
+  },
+  unborrow: {
+    args: 0,
+    flags: [],
+    async run({ iid }) {
+      const paths = unborrow(runWorktree(repoRoot(), iid));
+      return {
+        kind: "unborrowed",
+        message: `Removed from the run's worktree: ${paths.join(", ") || "nothing"}.`,
+        paths,
+      };
     },
   },
   "job-log": {

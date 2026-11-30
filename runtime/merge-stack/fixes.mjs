@@ -15,6 +15,7 @@ import {
   perCommitPatchIds,
   worktreeName,
 } from "./git.mjs";
+import { copiedPaths, presentCopies } from "./borrow.mjs";
 import { readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
 import { pushWithLease } from "./restack.mjs";
@@ -121,20 +122,38 @@ export async function recordFix(ctx, { iid, summary }) {
       `!${iid}'s pipeline on ${short(red)} is ${pipeline?.status ?? "not there"}, not failed: there is nothing to fix. Run next.`,
     );
   }
+  const again = async (message) => ({
+    kind: "red",
+    message,
+    iid,
+    sha: red,
+    worktree: dir,
+    attempt: attempts + 1,
+    jobs: await failedJobs(gitlab, pipeline.id),
+  });
+  const present = presentCopies(dir);
+  if (present.length > 0) {
+    return again(
+      `files copied in for the local checks are still in ${dir}: ${present.join(", ")}. Run unborrow, then run fixed again.`,
+    );
+  }
   const top = headOf(dir, "HEAD");
   const count = contains(dir, red, top)
     ? Number(git(dir, ["rev-list", "--count", `${red}..${top}`]).stdout.trim())
     : 0;
   if (count !== 1) {
-    return {
-      kind: "red",
-      message: `fixed needs exactly one new commit on top of ${short(red)} in ${dir}; found ${count}. Commit the fix there, then run fixed again.`,
-      iid,
-      sha: red,
-      worktree: dir,
-      attempt: attempts + 1,
-      jobs: await failedJobs(gitlab, pipeline.id),
-    };
+    return again(
+      `fixed needs exactly one new commit on top of ${short(red)} in ${dir}; found ${count}. Commit the fix there, then run fixed again.`,
+    );
+  }
+  const copied = copiedPaths(dir);
+  const carried = git(dir, ["diff", "--name-only", "--no-renames", red, top])
+    .stdout.split("\n")
+    .filter((path) => copied.includes(path));
+  if (carried.length > 0) {
+    return again(
+      `the fix commit carries ${carried.join(", ")}, copied in from the operator's checkout for the local checks; those must never be pushed. Take them out of the commit (git rm --cached, then amend), then run fixed again.`,
+    );
   }
 
   const refused = pushWithLease(dir, branch, red, top);

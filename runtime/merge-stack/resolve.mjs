@@ -23,6 +23,7 @@ import {
   worktreeName,
   worktreePath,
 } from "./git.mjs";
+import { copiedPaths, presentCopies } from "./borrow.mjs";
 import { next } from "./next.mjs";
 import { readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
@@ -144,6 +145,25 @@ export async function continueRebase(ctx, { note }) {
   };
   const dir = openWorktree(repoRoot, name, { keepRebase: true });
   const { branch, files, iid } = ongoing;
+
+  const present = presentCopies(dir);
+  if (present.length > 0) {
+    return conflictStep(
+      ongoing,
+      dir,
+      `files copied in for the local checks are still in ${dir}: ${present.join(", ")}. Run unborrow, then run continue.`,
+    );
+  }
+  const copied = copiedPaths(dir);
+  const staged = git(dir, ["diff", "--cached", "--name-only", "--no-renames"]).stdout.split("\n");
+  const carried = [...new Set([...files, ...staged])].filter((path) => copied.includes(path));
+  if (carried.length > 0) {
+    return conflictStep(
+      ongoing,
+      dir,
+      `the resolution carries ${carried.join(", ")}, copied in from the operator's checkout for the local checks; those must never be pushed. Unstage them (git rm --cached), then run continue.`,
+    );
+  }
 
   const marked = files.filter((f) => hasMarkers(dir, f));
   if (marked.length > 0) {

@@ -1,7 +1,10 @@
 // scripts/__tests__/merge-stack/cli.test.ts — the merge-stack CLI against the fake GitLab server.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { worktreeName, worktreePath } from "../../../runtime/merge-stack/git.mjs";
 import { renderRecord } from "../../../runtime/merge-stack/runRecord.mjs";
 import {
   type FakeGitlab,
@@ -313,5 +316,64 @@ describe("merge-stack cli next and wait", () => {
       writes.indexOf("merge: !12 (feat/x-slice-2) into feat/x"),
     );
     expect(fake.requests().filter((q) => q.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("merge-stack cli borrow and unborrow", () => {
+  /** A checkout with an ignored `.env` and the run's worktree of it for umbrella !10. */
+  function checkout({ withWorktree = true } = {}) {
+    const repo = mkdtempSync(join(tmpdir(), "hitl-merge-stack-borrow-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", `${fake.url}/g/r.git`);
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "a.txt");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a");
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".env\n");
+    writeFileSync(join(repo, ".env"), "SECRET=1\n");
+    const top = git("rev-parse", "--show-toplevel");
+    const dir = worktreePath(worktreeName(top, 10));
+    if (withWorktree) git("worktree", "add", "-q", "--detach", dir);
+    const cleanup = () => {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    };
+    return { repo, dir, cleanup };
+  }
+
+  const cli = (repo: string, args: string[]) =>
+    spawnSync("node", [CLI, ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, ...ENV() },
+    });
+
+  it("borrow copies into the run's worktree and unborrow removes, asking GitLab nothing", () => {
+    const { repo, dir, cleanup } = checkout();
+    try {
+      const borrowed = cli(repo, ["borrow", "!10"]);
+      expect(borrowed.stderr).toBe("");
+      expect(JSON.parse(borrowed.stdout)).toMatchObject({ kind: "borrowed", paths: [".env"] });
+      expect(existsSync(join(dir, ".env"))).toBe(true);
+
+      const removed = cli(repo, ["unborrow", "!10"]);
+      expect(JSON.parse(removed.stdout)).toMatchObject({ kind: "unborrowed", paths: [".env"] });
+      expect(existsSync(join(dir, ".env"))).toBe(false);
+      expect(fake.requests()).toHaveLength(0);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("borrow without the run's worktree is a usage error", () => {
+    const { repo, cleanup } = checkout({ withWorktree: false });
+    try {
+      const r = cli(repo, ["borrow", "!10"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("no worktree");
+    } finally {
+      cleanup();
+    }
   });
 });
