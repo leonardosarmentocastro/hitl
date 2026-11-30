@@ -218,6 +218,21 @@ describe("preflight", () => {
     expect(s.kind).toBe("plan");
   });
 
+  it("a slice still targeting its merged parent's branch is fine: the run retargets it", async () => {
+    // GitLab keeps the merged slice's branch and the next MR's target; a run that stopped
+    // between the merge and its retarget resumes.
+    const { step: s } = await step(world({ 11: { state: "merged" } }));
+    expect(s.kind).toBe("plan");
+  });
+
+  it("a slice targeting neither its merged parent's branch nor the feature branch", async () => {
+    const { step: s } = await step(
+      world({ 11: { state: "merged" }, 12: { target_branch: "feat/other" } }),
+    );
+    expect(s.kind).toBe("handover");
+    expect(s.message).toContain("!12");
+  });
+
   it("a slice MR missing from the stack table: the wipe targets an unlisted branch", async () => {
     const w = world({ 15: { target_branch: "feat/x-slice-3" } });
     w.mrs.push({

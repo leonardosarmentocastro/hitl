@@ -1,0 +1,290 @@
+// /hitl:merge-stack — `next`: one step of a run. A state machine with no local state: each call
+// reads the stack and the run record from GitLab, makes writes until it must wait for a pipeline
+// or hand over, and returns that step.
+//
+// Order of work per call: preflight → load or create the run record → branches changed outside
+// the run → greens → the restack on the base (before the first merge only: the base moving later
+// is the umbrella stage's) → the resume check → per slice, bottom up: restack onto the feature
+// branch and retarget, wait for green, merge, check the feature branch's tree. Every record
+// change is saved before the next write. Fixing is not here: a red pipeline and a restack
+// conflict are hand-overs.
+
+import {
+  contains,
+  ensureCommit,
+  forkPoint,
+  headOf,
+  openWorktree,
+  treeOf,
+  worktreeName,
+} from "./git.mjs";
+import { commitOf, mergeSlice, retargetNext } from "./mergeSlice.mjs";
+import { preflightStep, readStack } from "./preflight.mjs";
+import { renderProof } from "./proof.mjs";
+import {
+  baseline,
+  chainOf,
+  needsRestack,
+  pushWithLease,
+  rebaseOnto,
+  reconcile,
+  restackAll,
+  snapOf,
+} from "./restack.mjs";
+import { loadRecord, newRecord, saveRecord } from "./runRecord.mjs";
+
+/** Not red: nothing failed, so there is nothing to fix. */
+const STOPPED = new Set(["canceled", "skipped"]);
+const TIMEOUT_MS = 60 * 60 * 1000;
+
+const short = (sha) => sha.slice(0, 8);
+
+const handover = (message, extra = {}) => ({
+  kind: "handover",
+  message: message.startsWith("Hand over") ? message : `Hand over: ${message}`,
+  ...extra,
+});
+
+/** Add the tree of every green pipeline of every open slice to `greens`. */
+async function collectGreens(gitlab, dir, open, record) {
+  let added = false;
+  for (const slice of open) {
+    for (const p of await gitlab.listMrPipelines(slice.iid)) {
+      if (p.status !== "success") continue;
+      let tree;
+      try {
+        tree = treeOf(dir, p.sha);
+      } catch {
+        continue; // a commit this repository never fetched: nothing to reuse
+      }
+      if (!record.greens.includes(tree)) {
+        record.greens.push(tree);
+        added = true;
+      }
+    }
+  }
+  return added;
+}
+
+/**
+ * What the slice's pipeline for `sha` says: green, wait, or hand over. Red (failed), canceled and
+ * skipped hand over. No pipeline yet, `manual`, or any running status waits, for at most 60
+ * minutes from the pipeline's `created_at`, or, with no pipeline, from `pushedAt` (when this run
+ * pushed `sha`).
+ */
+async function pipelineVerdict(gitlab, iid, sha, now, pushedAt) {
+  const pipeline = (await gitlab.listMrPipelines(iid)).find((p) => p.sha === sha);
+  if (!pipeline) {
+    if (pushedAt && now() - Date.parse(pushedAt) > TIMEOUT_MS) {
+      return handover(
+        `no pipeline appeared on !${iid} for ${short(sha)} in the 60 minutes since it was pushed. Start one on the branch and re-run /hitl:merge-stack.`,
+      );
+    }
+    return { kind: "wait" };
+  }
+  if (pipeline.status === "success") return { kind: "green" };
+  if (STOPPED.has(pipeline.status)) {
+    return handover(
+      `the pipeline on !${iid} (${short(sha)}) was ${pipeline.status}: re-run it in GitLab, then re-run /hitl:merge-stack.`,
+    );
+  }
+  if (pipeline.status === "failed") {
+    return handover(
+      `pipeline ${pipeline.id} on !${iid} (${short(sha)}) failed. Fix it on the branch, then re-run /hitl:merge-stack.`,
+    );
+  }
+  if (now() - Date.parse(pipeline.created_at) > TIMEOUT_MS) {
+    return handover(`pipeline ${pipeline.id} on !${iid} still running after 60 minutes.`);
+  }
+  return { kind: "wait" };
+}
+
+/** The feature branch lost or gained content in a merge: stop until it is restored. */
+const landedHandover = (iid, feature, sha) =>
+  handover(
+    `!${iid} landed with different contents than its branch. Restore ${feature} so its tree matches !${iid}'s head (${short(sha)}), push it, and re-run.`,
+  );
+
+function restackHandover(res) {
+  if (res.kind === "lease") {
+    return handover(
+      `someone pushed to ${res.branch} during the run; nothing was overwritten. Re-run once it is settled.`,
+    );
+  }
+  if (res.kind === "dropped") {
+    const named = res.commits.map((c) => `${c.sha ? short(c.sha) : "?"} ${c.subject}`).join(", ");
+    return handover(
+      `${res.branch} was pushed outside the run and no longer holds ${named}. Restore the commits, or re-run with --accept-drop to adopt the push.`,
+      { dropped: { branch: res.branch, commits: res.commits } },
+    );
+  }
+  if (res.kind === "conflict") {
+    return handover(
+      `restacking ${res.branch} onto ${res.ontoName} conflicts in ${res.files.join(", ")}. Resolve it by hand on the branch, push it, and re-run.`,
+    );
+  }
+  return handover(res.detail);
+}
+
+/**
+ * @param {{ gitlab: object; repoRoot: string; umbrellaIid: number; webBase?: string;
+ *   acceptDrop?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void> }} ctx
+ * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "done-slices";
+ *   message: string; iid?: number; sha?: string }>}
+ */
+export async function next(ctx) {
+  const { gitlab, repoRoot, umbrellaIid, acceptDrop = false, now = Date.now } = ctx;
+  const webBase = ctx.webBase ?? "";
+  const stamp = () => new Date(now()).toISOString();
+
+  const stack = await readStack(gitlab, umbrellaIid);
+  const pre = preflightStep(stack, webBase);
+  if (pre.kind !== "plan") return pre;
+
+  const feature = stack.umbrella.source;
+  const dir = openWorktree(repoRoot, worktreeName(repoRoot, umbrellaIid));
+  const loaded = await loadRecord(gitlab, umbrellaIid);
+  const record = loaded?.data ?? newRecord(baseline(dir, stack), stack.facts);
+  let noteId = loaded?.noteId ?? null;
+  const save = async () => {
+    noteId = await saveRecord(gitlab, umbrellaIid, noteId, record, renderProof(stack, record));
+  };
+  if (!loaded) await save();
+
+  const open = stack.slices.filter((s) => s.state === "opened");
+  const links = chainOf(stack);
+  const linkOf = (branch) => links.find((l) => l.branch === branch);
+  const remote = (branch) => headOf(dir, `origin/${branch}`);
+
+  // Branches changed outside the run after a hand-over. The feature branch moves with every
+  // merge, so it is only checked before the first one.
+  const checked = stack.merged === 0 ? links : links.slice(1);
+  const heads = {
+    [stack.umbrella.target]: remote(stack.umbrella.target),
+    [feature]: remote(feature),
+  };
+  for (const { branch } of checked) heads[branch] = remote(branch);
+  const before = record.writes.length;
+  const changed = reconcile(dir, checked, record, heads, { acceptDrop, now });
+  if (changed) return restackHandover(changed);
+  if (record.writes.length !== before) await save();
+
+  if (await collectGreens(gitlab, dir, open, record)) await save();
+
+  if (stack.merged === 0 && needsRestack(dir, stack)) {
+    const res = await restackAll(dir, stack, record, {
+      acceptDrop,
+      now,
+      onPushed: async (branch) => {
+        record.pushedAt[branch] = stamp();
+        await save();
+      },
+    });
+    if (res.kind === "conflict") {
+      return restackHandover({ ...res, ontoName: linkOf(res.branch).parent });
+    }
+    if (res.kind !== "ok") return restackHandover(res);
+    record.t0 = res.t0;
+    await save();
+  } else if (record.t0 === null && open.length > 0) {
+    record.t0 = treeOf(dir, remote(open[open.length - 1].source));
+    await save();
+  }
+
+  // Resume: a merged slice of this run whose tree check was never recorded.
+  const last = stack.slices[stack.merged - 1];
+  if (last) ensureCommit(dir, last.sha, `refs/merge-requests/${last.iid}/head`);
+  if (
+    last &&
+    record.baseline.slices[last.source] &&
+    !record.merges.some((m) => m.iid === last.iid)
+  ) {
+    const tree = treeOf(dir, `origin/${feature}`);
+    const ok = tree === treeOf(dir, last.sha);
+    const commit = commitOf(await gitlab.getMr(last.iid));
+    record.merges.push({ iid: last.iid, head: last.sha, commit, tree, ok });
+    await save();
+    if (!ok) return landedHandover(last.iid, feature, last.sha);
+  }
+
+  // A failed tree check holds until the operator restores the feature branch.
+  const lastCheck = last && record.merges.find((m) => m.iid === last.iid);
+  if (lastCheck && !lastCheck.ok) {
+    const tree = treeOf(dir, `origin/${feature}`);
+    if (tree !== treeOf(dir, lastCheck.head)) {
+      return landedHandover(last.iid, feature, lastCheck.head);
+    }
+    lastCheck.tree = tree;
+    lastCheck.ok = true;
+    lastCheck.restored = true;
+    await save();
+  }
+
+  let previous = last?.sha ?? null;
+  for (const slice of open) {
+    const branch = slice.source;
+    let head = remote(branch);
+    const featureHead = remote(feature);
+    if (!contains(dir, featureHead, head)) {
+      // From the head it sits on, as recorded: the slice below's merged head may be a later
+      // restack of it, and replaying from their merge base would replay its own commits.
+      const base = snapOf(record, linkOf(branch));
+      const upstream =
+        base && contains(dir, base.fork, head)
+          ? base.fork
+          : forkPoint(dir, head, previous ?? featureHead);
+      const res = rebaseOnto(dir, head, featureHead, upstream);
+      if (res.kind === "conflict") {
+        return handover(
+          `restacking ${branch} onto ${feature} conflicts in ${res.files.join(", ")}. ${feature} holds exactly the merged slice's tree, so this is not a squash conflict: inspect it by hand.`,
+        );
+      }
+      if (!pushWithLease(dir, branch, head, res.head)) {
+        return restackHandover({ kind: "lease", branch });
+      }
+      head = res.head;
+      record.pushed[branch] = head;
+      if (base) base.fork = featureHead;
+      record.pushedAt[branch] = stamp();
+      await save();
+    }
+    if (previous !== null && (await retargetNext({ gitlab, now }, slice, feature, record))) {
+      await save();
+    }
+
+    if (!record.greens.includes(treeOf(dir, head))) {
+      const pushedAt = record.pushed[branch] === head ? record.pushedAt[branch] : undefined;
+      const verdict = await pipelineVerdict(gitlab, slice.iid, head, now, pushedAt);
+      if (verdict.kind === "handover") return verdict;
+      if (verdict.kind === "wait") {
+        return {
+          kind: "wait",
+          message: `Waiting for the pipeline on !${slice.iid} (${short(head)}).`,
+          iid: slice.iid,
+          sha: head,
+        };
+      }
+    }
+
+    const merged = await mergeSlice(
+      { gitlab, dir, feature, sleep: ctx.sleep },
+      { iid: slice.iid, sha: head },
+    );
+    if (merged.kind === "refused") return handover(merged.message);
+    record.merges.push({
+      iid: slice.iid,
+      head,
+      commit: merged.commit,
+      tree: merged.tree,
+      ok: merged.ok,
+    });
+    await save();
+    if (!merged.ok) return landedHandover(slice.iid, feature, head);
+    previous = head;
+  }
+
+  return {
+    kind: "done-slices",
+    message: `Every slice is merged into ${feature}; the wipe MR and the umbrella come next (not available yet).`,
+  };
+}

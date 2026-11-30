@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { renderRecord } from "../../../runtime/merge-stack/runRecord.mjs";
 import {
   type FakeGitlab,
   type GitlabState,
@@ -145,5 +146,93 @@ describe("merge-stack cli preflight", () => {
     expect(runs[1].status).toBe(2);
     expect(runs[2].status).toBe(1);
     expect(runs[3].status).toBe(1);
+  });
+});
+
+describe("merge-stack cli next and wait", () => {
+  it("next stops on a Draft before it writes anything", () => {
+    const s = state();
+    s.mergeRequests[1].draft = true;
+    fake.setState(s);
+    const r = run(["next", "!10", "--accept-drop"], ENV());
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).kind).toBe("pause-drafts");
+    expect(fake.requests().filter((q) => q.method !== "GET")).toEqual([]);
+  });
+
+  it("next refuses an unknown flag", () => {
+    const r = run(["next", "!10", "--force"], ENV());
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("--force");
+    expect(fake.requests()).toHaveLength(0);
+  });
+
+  it("wait prints the pipeline step", () => {
+    fake.setState({
+      ...state(),
+      pipelines: {
+        12: [{ id: 7, sha: "abc123def456", status: "success", created_at: "2026-11-29T10:00:00Z" }],
+      },
+    });
+    const r = run(["wait", "!10", "12", "abc123def456"], ENV());
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      kind: "pipeline",
+      status: "success",
+      message: "Pipeline 7 on !12 (abc123de) is green; run next.",
+    });
+  });
+
+  it("wait needs an iid and a sha", () => {
+    const r = run(["wait", "!10", "12"], ENV());
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("usage");
+  });
+
+  it("dry run during a run lists recorded writes and plans the rest", () => {
+    const s = state();
+    s.mergeRequests[1].state = "merged";
+    const data = {
+      version: 1,
+      baseline: { base: "m0", feature: {}, slices: {} },
+      facts: {},
+      pushed: {},
+      pushedAt: {},
+      writes: [
+        {
+          kind: "rebaseline",
+          branch: "feat/x-slice-2",
+          detail: "changed outside the run: aaaaaaaa → bbbbbbbb",
+          at: "2026-11-29T10:00:00.000Z",
+        },
+      ],
+      t0: "tree0",
+      merges: [{ iid: 11, head: "h11", commit: "c11c11c11", tree: "t", ok: true }],
+      greens: [],
+    };
+    fake.setState({ ...s, notes: { 10: [{ id: 5, body: renderRecord(data, []) }] } });
+
+    const r = run(["preflight", "!10", "--dry-run"], ENV());
+
+    expect(r.stderr).toBe("");
+    const step = JSON.parse(r.stdout);
+    expect(step.message.split("\n")[0]).toBe("A run is in progress (record on !10).");
+    expect(step.recorded).toEqual([
+      "rebaseline feat/x-slice-2: changed outside the run: aaaaaaaa → bbbbbbbb",
+      "merged !11 as c11c11c1 — contents ✓",
+    ]);
+    expect(step.message).toContain(`Writes already recorded:\n${step.recorded.join("\n")}`);
+    const writes: string[] = step.writes;
+    expect(writes).not.toContain("create the run record note on !10");
+    expect(writes.some((w) => w.startsWith("restack (if main moved): feat/x onto main,"))).toBe(
+      false,
+    );
+    expect(writes).not.toContain("merge: !11 (feat/x-slice-1) into feat/x");
+    expect(writes.indexOf("retarget: !12 (feat/x-slice-2) to feat/x")).toBeLessThan(
+      writes.indexOf("merge: !12 (feat/x-slice-2) into feat/x"),
+    );
+    expect(fake.requests().filter((q) => q.method !== "GET")).toEqual([]);
   });
 });

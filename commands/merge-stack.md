@@ -1,11 +1,12 @@
 ---
-description: Merge a hitl stack on GitLab bottom up: slices into the feature branch, then the wipe MR, then the umbrella, with a proof nothing was lost. Usage: /hitl:merge-stack <umbrella MR URL | !N> [--dry-run]
-argument-hint: <umbrella MR URL | !N> [--dry-run]
+description: Merge a hitl stack on GitLab bottom up: slices into the feature branch, then the wipe MR, then the umbrella, with a proof nothing was lost. Usage: /hitl:merge-stack <umbrella MR URL | !N> [--dry-run | --accept-drop]
+argument-hint: <umbrella MR URL | !N> [--dry-run | --accept-drop]
 ---
 
 All mechanics live in `${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/`: this command drives that
 script and handles what needs judgement. `$ARGUMENTS` is the umbrella MR — its URL, or `!N`
-for an MR of this repository's `origin` project — optionally followed by `--dry-run`.
+for an MR of this repository's `origin` project — optionally followed by `--dry-run`, or by
+`--accept-drop` (pass it on to `next`; see `handover` below).
 
 ## Before anything: the hitl context
 
@@ -65,14 +66,47 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" preflight '<umbrella MR
   operator to take those MRs out of Draft; when they say they have, run the preflight again.
 - **`handover`** — print the `message`, one line per reason the stack cannot run as it
   stands, and stop.
+- During a run (a run record exists on the umbrella) the `message` opens with
+  `A run is in progress (record on !<N>)`, lists the writes already recorded, and plans only
+  what remains.
 
-### Without `--dry-run`
+### Without `--dry-run`: the run loop
 
-Print exactly the line below and stop:
-
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" next '<umbrella MR URL | !N>'
 ```
-Running a merge is not available yet: only --dry-run.
-```
+
+Call `next`, act on its `kind`, and repeat:
+
+- **`wait`** — run, with the Bash tool's `run_in_background`:
+
+  ```bash
+  node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" wait '<umbrella MR URL | !N>' <iid> <sha>
+  ```
+
+  with the step's `iid` and `sha`. Say in one line what is waited on (the step's `message`),
+  then end the turn. When the background command finishes, call `next` again, whatever its
+  result says (`success`, `red` or `still-running`): `next` decides what it means.
+- **`pause-drafts`** — print the `message` (it lists each Draft MR with its link) and ask the
+  operator to take those MRs out of Draft. When they say they have, call `next` again.
+- **`handover`** — print the `message` and stop. When it names dropped commits (the step has
+  `dropped`), tell the operator that re-running `/hitl:merge-stack <umbrella> --accept-drop`
+  adopts their push, and that the run record will say so. Pass `--accept-drop` to `next` only
+  when they ask for it:
+
+  ```bash
+  node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" next '<umbrella MR URL | !N>' --accept-drop
+  ```
+
+- **`done-slices`** — every slice is merged into the feature branch. Print the `message` and
+  stop: merging the wipe MR and the umbrella is not available yet.
+
+A CLI exit of 1 or 2 with no JSON step (for example a GitLab 5xx: the request exits 2) is a
+hand-over: print the stderr line and say that re-running `/hitl:merge-stack` resumes the run.
+Never chain `sleep` with a command: waiting is `wait`'s job.
+
+Re-running `/hitl:merge-stack <umbrella>` resumes: the run keeps all of its state in the run
+record note on the umbrella, never on disk.
 
 ## Never
 

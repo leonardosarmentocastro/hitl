@@ -132,7 +132,9 @@ export async function readStack(gitlab, umbrellaIid) {
       }
       const below = slices[i - 1];
       const expected = !below || below.state === "merged" ? feature : below.source;
-      if (s.state === "opened" && s.target !== expected) {
+      // GitLab may keep a merged slice's branch as the next MR's target; the run retargets it.
+      const stale = below?.state === "merged" && s.target === below.source;
+      if (s.state === "opened" && s.target !== expected && !stale) {
         problems.push(`!${s.iid} (slice ${s.slice}) targets ${s.target}, expected ${expected}`);
       }
     });

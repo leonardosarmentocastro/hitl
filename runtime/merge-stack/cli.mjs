@@ -12,17 +12,36 @@
 //
 // Commands:
 //   preflight <target> [--dry-run]   reads only
+//   next <target> [--accept-drop]    one step of a run: writes until it must wait or hand over
+//   wait <target> <iid> <sha>        polls one pipeline, reads only, back within 9 minutes
 
 import { execFileSync } from "node:child_process";
 
 import { createGitlab, parseTarget } from "./gitlab.mjs";
-import { planWrites } from "./dryRun.mjs";
+import { planWrites, recordedWrites } from "./dryRun.mjs";
+import { next } from "./next.mjs";
 import { preflightStep, readStack } from "./preflight.mjs";
+import { loadRecord } from "./runRecord.mjs";
+import { waitForPipeline, waitStep } from "./wait.mjs";
 
-const USAGE =
-  "usage: node runtime/merge-stack/cli.mjs preflight <umbrella MR URL | !N> [--dry-run]";
+const USAGE = [
+  "usage: node runtime/merge-stack/cli.mjs preflight <umbrella MR URL | !N> [--dry-run]",
+  "| next <umbrella MR URL | !N> [--accept-drop]",
+  "| wait <umbrella MR URL | !N> <iid> <sha>",
+].join(" ");
 
 class UsageError extends Error {}
+
+function repoRoot() {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    throw new UsageError("not inside a git repository: run it from the repository's checkout");
+  }
+}
 
 function originUrl() {
   try {
@@ -49,10 +68,44 @@ const COMMANDS = {
       const step = preflightStep(stack, webBase);
       const result = { ...step, stack };
       if (flags.includes("--dry-run")) {
-        result.writes = planWrites(stack);
+        const loaded = await loadRecord(gitlab, iid);
+        result.writes = planWrites(stack, loaded?.data ?? null);
+        if (loaded) {
+          result.recorded = recordedWrites(loaded.data);
+          result.message = [
+            `A run is in progress (record on !${iid}).`,
+            "",
+            result.message,
+            "",
+            `Writes already recorded:\n${result.recorded.join("\n") || "none"}`,
+          ].join("\n");
+        }
         result.message += `\n\nWrites a run would make:\n${result.writes.join("\n")}`;
       }
       return result;
+    },
+  },
+  next: {
+    args: 0,
+    flags: ["--accept-drop"],
+    async run({ gitlab, iid, webBase, flags }) {
+      return next({
+        gitlab,
+        repoRoot: repoRoot(),
+        umbrellaIid: iid,
+        webBase,
+        acceptDrop: flags.includes("--accept-drop"),
+      });
+    },
+  },
+  wait: {
+    args: 2,
+    flags: [],
+    async run({ gitlab, args }) {
+      const [mrArg, sha] = args;
+      if (!/^\d+$/.test(mrArg) || !/^[0-9a-f]{7,64}$/i.test(sha)) throw new UsageError(USAGE);
+      const mrIid = Number(mrArg);
+      return waitStep(mrIid, sha, await waitForPipeline(gitlab, mrIid, sha));
     },
   },
 };
