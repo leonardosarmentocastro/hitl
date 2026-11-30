@@ -22,7 +22,7 @@ digraph chain {
     "Plans committed (writing-plans)" -> "/hitl:review-plan (≤2 rounds; bubble-up to spec)" -> "handover agent writes docs/superpowers/handover/<feature>.md";
     "handover agent writes docs/superpowers/handover/<feature>.md" -> "Design session ends; print the launch line";
     "Design session ends; print the launch line" -> "New session: /hitl:implement-stack <handover>" [style=dashed, label="human starts it"];
-    "New session: /hitl:implement-stack <handover>" -> "per slice: implementer -> slice reviewer -> fixer -> PR" -> "draft umbrella PR; STOP";
+    "New session: /hitl:implement-stack <handover>" -> "per slice: implementer -> slice reviewer -> fixer -> evidence -> PR" -> "draft umbrella PR; STOP";
 }
 ```
 
@@ -92,7 +92,9 @@ the feature are not checked. Do not fight the hook; run the loop.
 - Design session: the spec awaiting approval; the plans awaiting the handover; a round-2
   blocker the human must resolve.
 - Implementation session: the whole stack done with a draft umbrella PR open; a blocked
-  implementer; a fixer that cannot reach green; a plan that needs a design change.
+  implementer; a fixer that cannot reach green (a fixer acting on review findings — never the
+  evidence repair pass); a plan that needs a design change; a missing evidence tool or an
+  undefined kind, before the first slice; an evidence rule broken (§ Proof obligations).
 - Nothing merges. The human reviews the stack.
 
 ### Rationalizations — and why they are wrong here
@@ -116,11 +118,11 @@ documents.
 
 - **The hitl plugin** (its root is the `Plugin root` line of the hitl context block): the
   commands (`/hitl:brainstorming`, `/hitl:review-spec`, `/hitl:review-plan`, `/hitl:handover`,
-  `/hitl:implement-stack`, `/hitl:review-slice`, `/hitl:umbrella-pr`), the reviewer, implementer, fixer and
-  handover agents, this doctrine, the PR shim and the Stop hook above.
+  `/hitl:implement-stack`, `/hitl:review-slice`, `/hitl:umbrella-pr`), the reviewer, implementer, fixer,
+  evidence and handover agents, this doctrine, the PR shim and the Stop hook above.
 - **This machine:** `~/.hitl/projects/<key>/` — the project memory (local gates, reviewer
   context, PR sections, quirks, evidence kinds) and the archive of finished features' documents.
-- **The repository:** `docs/superpowers/` (transient specs, plans, handover) on the feature
+- **The repository:** `docs/superpowers/` (transient specs, plans, handover and evidence) on the feature
   branch; `.claude/worktrees/` (design-session worktrees) and `.claude/reviews/` (review
   output), both hidden through the clone's own `.git/info/exclude`, never `.gitignore`.
 
@@ -221,7 +223,11 @@ documents.
   They live under `docs/superpowers/` for the life of a feature branch, and leave it through
   the generated `<feature branch>-wipe` PR, merged last — after every slice, before the
   umbrella PR. Documents that reached the base branch because the wipe PR did not merge
-  first are deleted by hand, in one commit; nothing else removes them.
+  first are deleted by hand, in one commit; nothing else removes them. Evidence under
+  `docs/superpowers/evidence/` leaves the branch the same way and is the one kind of document
+  whose content outlives the wipe: the wipe removes the folder from the branch, not from the
+  history, so an image a PR links at its commit stays readable to anyone who can read the
+  repository.
   A copy is archived on this machine under `~/.hitl/projects/<key>/features/`.
 - Nothing durable may reference them. A rule that must outlive the feature belongs in the
   project memory (see § Project memory) — or in the repository's own `CONTEXT.md` (domain),
@@ -372,6 +378,50 @@ with a reason.
   same screen does not measure it again — an accepted gap, the price of not re-measuring the
   finished branch.
 
+### Proving
+
+- **Tools first.** Before the first slice, `/hitl:implement-stack` checks every tool the remaining
+  slices' obligations need, for the whole stack; a missing one, or an undefined kind, is a
+  STOP and no slice starts. A `tool:` name counts as present when the session has it, lists it
+  as available on search, or a search for it (the text before a trailing `*`) finds it.
+- **The objective is frozen.** The obligations and resolved kinds the measurement is held to
+  are taken when the slice starts, never read from the slice branch. A commit by the
+  implementer or a fixer that changes a spec's `## Proof obligations` section, a
+  `## Evidence kinds` section or a plan's `**Proves:**` line is a STOP, on every slice — a
+  slice that proves none is checked too, since a later slice's objective is read from it.
+  Kinds live in project memory, in no commit, so every remaining slice's objective is
+  resolved once, before the first slice, kept for the whole run and never resolved again.
+- **The implementer measures privately.** It works toward each obligation and measures as
+  often as it needs, but its measurements are scratch: only the evidence agent's measurement
+  reaches the PR.
+- **Tools and their bounds.** The evidence agent, the implementer and the fixer have every
+  tool the session has, to build and measure the slice only. Around the evidence run the
+  orchestrator checks HEAD, the branch, tracked and new files, `.claude/settings.local.json`
+  and the git hooks, each a STOP, and restores the paths a kind's **Touches** names; a script
+  does the comparing (`evidence.mjs guard`). A **Touches** path that is not one file of the
+  repository outside the evidence folder is refused, by the tools check before the first slice
+  and again by the guard. What cannot be checked: side effects outside the repository — a
+  connector's writes, a comment on a PR — forbidden by instruction only, the expected route
+  being an instruction planted in a page or a design frame the agent reads; and, on a resumed
+  slice, an earlier evidence commit is recognised by its subject and paths, which an
+  implementer could imitate — the folder is emptied and measured again regardless.
+- **The folder's lifecycle.** No commit removes the evidence folder: the orchestrator moves it
+  out of the tree uncommitted before a run and commits only what replaces it
+  (`docs(evidence): slice <N>`). Every other commit that touches it is a STOP, and the slice
+  review leaves it out of its diff, so it is never a finding.
+- **One repair pass.** When a row fails, one fixer gets every failing row by its label, then
+  the slice is measured again from scratch. Never a second pass; its commits are not reviewed
+  again; it is undone, in one revert commit, when it breaks the gates. `not-measured` rows
+  never go to it.
+- **Evidence never stops the stack.** A row still failing after the repair is shown in the PR
+  with its reason, or as `no reason given after one repair`.
+- **Published for good.** Artefacts are committed, pushed and linked at their commit, so
+  nothing secret or personal may be captured. The folder is refused when it holds a symlink or
+  a value longer than eight characters from an ignored `.env*` file; a `.env*` file inside an
+  ignored folder is never read. A link to a commit lives as long as the host keeps that
+  commit, which hitl does not control; where the image does not render, the caption is the
+  link.
+
 ## Review gates
 
 Three cold reviewers plus, in elaborate and complete mode, an adversarial reviewer and, in
@@ -421,17 +471,23 @@ repo-specific reviewer context comes from the project memory (its `review-contex
   It sits inside the fold (below), on a line of its own. Omit only when there is genuinely no
   plan (e.g. this convention's own bootstrap PR); the reviewer then falls back to searching
   `docs/superpowers/plans/`. The umbrella PR carries no `Plan:` line.
-- A section enters a PR body only if it has a reader: the human, above the fold and short, or
-  an agent, inside the fold. A section with neither is not written. There is no What and no
-  How section.
+- A section enters a PR body only if it has a reader: the human, above the fold and short
+  — `## Evidence` is the one section above the fold at its full length; a failing row below
+  the fold is what it exists to prevent, and the 40-row limit bounds it — or an agent, inside
+  the fold. A section with neither is not written. There is no What and no How section.
+- The order of a slice PR's sections is TL;DR, Why, Needs you, Evidence, then the fold.
+  `## Evidence` sits between the lines `<!-- evidence -->` and `<!-- /evidence -->` and is
+  rendered by a script from the evidence agent's `results.json`; no agent writes or edits it.
 - Exempt from this section's rules: the generated wipe PR, whose body is written by
   `wipe.mjs`, and the upgrade PR `/hitl:diff --apply` opens, whose body is a merge report.
 - When the feature's spec has a ticket, every slice PR and the umbrella PR open with it as a
   clickable title above `## TL;DR`: `### [<label>](<url>)`. No ticket, no line.
 - A slice PR shows `## Needs you` after `## Why` only when one of these happened, one line
   each, and nothing else is ever written there: a deferred gap the reviewer marked 🟠; "The
-  security follow-up did not run for this slice."; an allowed plan edit the implementer made.
-  In a fix-up, the same lines open the comment the fix-up posts.
+  security follow-up did not run for this slice."; an allowed plan edit the implementer made;
+  an evidence line — a failing or unmeasured row with its reason, a run that produced nothing
+  usable, a repair that broke the gates. Evidence lines come after the other lines. In a
+  fix-up, the same lines open the comment the fix-up posts.
 - A slice PR ends with one `<details>` block whose summary is exactly
   `For agents — skip when reviewing`. The label addresses the human; an agent told to read
   the PR body reads the fold. It holds the `Plan:` line and `## Review decisions`.
@@ -531,4 +587,7 @@ one together with its parser, by PR.
 - The `## Proof obligations` heading of a spec, its `### O<N> —` headings and the
   `None beyond the tests.` line — the evidence script, `/hitl:review-spec`.
 - The `## Evidence kinds` heading of `AGENTS.md` and the parts of a kind, **Touches** among
-  them — the evidence script.
+  them — the evidence script and `/hitl:implement-stack`.
+- The `results.json` schema of an evidence folder — `evidence.mjs render` and `/hitl:implement-stack`.
+- The `<!-- evidence -->` and `<!-- /evidence -->` lines of a PR body — `/hitl:implement-stack` and
+  `/hitl:umbrella-pr`.

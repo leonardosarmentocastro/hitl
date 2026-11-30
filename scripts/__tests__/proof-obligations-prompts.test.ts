@@ -216,3 +216,33 @@ describe("the plan gate", () => {
         expect(text).toContain(s);
   });
 });
+
+describe("proving obligations, in the doctrine and /hitl:customize", () => {
+  it("names the evidence agent, its bounds and the PR section, in both modes", () => {
+    expect(flat(readFileSync(join(ROOT, "commands/customize.md"), "utf8"))).toContain(
+      "the `results.json` schema of an evidence folder, the evidence markers of a PR body,",
+    );
+    for (const doc of [
+      installed.get(".hitl/HITL.md")!.content,
+      plugin.get("doctrine/HITL.md")!.content,
+    ]) {
+      const t = flat(doc);
+      for (const s of [
+        "specs, plans, handover and evidence",
+        "not from the history",
+        '"per slice: implementer -> slice reviewer -> fixer -> evidence -> PR"',
+        "The `results.json` schema",
+        "<!-- evidence -->",
+        "an instruction planted in a page or a design frame",
+        "Evidence never stops the stack",
+        "which hitl does not control",
+        "recognised by its subject and paths",
+        "No commit removes the evidence folder",
+        "a slice that proves none is checked too",
+        "inside an ignored folder is never read",
+      ])
+        expect(t, s).toContain(s);
+      expect(t).not.toContain("fills in what was observed");
+    }
+  });
+});

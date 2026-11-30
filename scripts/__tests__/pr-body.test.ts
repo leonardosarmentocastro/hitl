@@ -80,6 +80,9 @@ describe("PR body TL;DR (installed render)", () => {
     expect(pr).toContain("The umbrella PR carries no `Plan:` line");
     expect(pr).not.toContain("**How**");
     expect(pr).not.toContain("human reviewers");
+    expect(pr).toContain("`## Evidence`");
+    expect(pr).toContain("TL;DR, Why, Needs you, Evidence, then the fold");
+    expect(pr).toContain("at its full length");
     // What /hitl:customize may rewrite: from the line after an anchor to the next blank line
     // or the next anchor line.
     const ANCHOR = "<!-- hitl:knob pr-body-sections -->";
@@ -94,6 +97,7 @@ describe("PR body TL;DR (installed render)", () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toContain("`## TL;DR`");
     expect(blocks[1]).toContain("`## Review decisions`");
+    for (const b of blocks) expect(b).not.toContain("Evidence");
     for (const b of blocks)
       for (const fixed of [
         "Needs you",
