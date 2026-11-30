@@ -255,14 +255,17 @@ so that an agent can check it and show the result. Obligations live in the spec'
 ```
 ### O1 — The Settings screen matches its design
 
-- **Kind:** figma-match            (optional — fills the parts the kind defines)
+- **Kind:** figma-match
 - **Claim:** what must be true.
 - **Reference:** what it is compared against (a design frame URL, an expected end state).
 - **Method:** how it is measured, step by step.
 - **Pass rule:** when a row counts as passing.
 - **Artefact:** what the PR must show.
-- **Tools:** what the method needs    (only when no kind supplies it)
+- **Tools:** what the method needs
 ```
+
+- **Kind** is optional: it fills the parts the kind defines. **Tools** is written only when no
+  kind supplies it.
 
 - The id `O<N>` is a positive integer without leading zeros, unique across every spec on the
   feature branch; a second spec on the branch continues the numbering.
