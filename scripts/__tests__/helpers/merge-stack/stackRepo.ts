@@ -2,6 +2,8 @@
 // threeSliceStack.ts: the feature branch `feat/x` (two commits) and slices `feat/x-slice-1`,
 // `feat/x-slice-2` (two commits, `b.txt` then `b2.txt`) and `feat/x-slice-3`, each branched from
 // the one below, pushed to a bare origin. Each branch touches its own file.
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { commit, sh } from "./gitFixture";
 
 export const FEATURE = "feat/x";
@@ -42,3 +44,10 @@ export const originHead = (work: string, branch: string) => {
   sh(work, ["fetch", "--quiet", "--prune", "origin"]);
   return sh(work, ["rev-parse", `origin/${branch}`]);
 };
+
+/** A pre-receive hook in the bare origin that declines every push, printing `message`. */
+export function declinePushes(bare: string, message: string) {
+  const hook = join(bare, "hooks", "pre-receive");
+  writeFileSync(hook, `#!/bin/sh\necho ${JSON.stringify(message)} >&2\nexit 1\n`);
+  chmodSync(hook, 0o755);
+}

@@ -188,7 +188,9 @@ export function rebaseOnto(dir, head, onto, upstream, { keep = false } = {}) {
 
 /**
  * Push `sha` to `branch`, only if origin still has it at `expected`.
- * @returns {boolean} false when the lease refused: someone else pushed.
+ * @returns {null | { kind: "lease"; branch: string } | { kind: "refused"; branch: string; detail: string }}
+ *   null when pushed; `lease` when the lease refused (someone else pushed); `refused` when the
+ *   remote declined it (a hook or push rule), with what the remote said.
  */
 export function pushWithLease(dir, branch, expected, sha) {
   const res = git(
@@ -202,8 +204,17 @@ export function pushWithLease(dir, branch, expected, sha) {
     ],
     { allowFail: true },
   );
-  if (res.code === 0) return true;
-  if (/stale info|rejected/.test(res.stderr)) return false;
+  if (res.code === 0) return null;
+  if (/\[remote rejected\]/.test(res.stderr)) {
+    const said = res.stderr
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith("remote:") || l.includes("[remote rejected]"))
+      .map((l) => l.replace(/^remote:\s*/, ""))
+      .filter(Boolean);
+    return { kind: "refused", branch, detail: said.join("; ") };
+  }
+  if (/stale info|rejected/.test(res.stderr)) return { kind: "lease", branch };
   throw new Error(`git push to ${branch} failed: ${res.stderr.trim()}`);
 }
 
@@ -219,6 +230,7 @@ export function pushWithLease(dir, branch, expected, sha) {
  *   | { kind: "fault"; branch: string; detail: string }
  *   | { kind: "dropped"; branch: string; commits: { sha: string; subject: string }[] }
  *   | { kind: "lease"; branch: string }
+ *   | { kind: "refused"; branch: string; detail: string }
  *   | { kind: "stopped"; pushed: string[] }>}
  */
 export async function restackAll(dir, stack, record, hooks = {}) {
@@ -247,7 +259,8 @@ export async function restackAll(dir, stack, record, hooks = {}) {
         };
       }
       await beforePush?.(branch);
-      if (!pushWithLease(dir, branch, from, res.head)) return { kind: "lease", branch };
+      const refused = pushWithLease(dir, branch, from, res.head);
+      if (refused) return refused;
       heads[branch] = res.head;
       record.pushed[branch] = res.head;
       // It now forks from its parent's current head: a later restack replays only its own

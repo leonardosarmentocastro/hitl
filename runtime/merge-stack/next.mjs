@@ -111,6 +111,11 @@ function restackHandover(res) {
       `someone pushed to ${res.branch} during the run; nothing was overwritten. Re-run once it is settled.`,
     );
   }
+  if (res.kind === "refused") {
+    return handover(
+      `GitLab declined the push to ${res.branch}: ${res.detail}. That branch was not changed; lift the refusal (a push rule or hook), then re-run /hitl:merge-stack.`,
+    );
+  }
   if (res.kind === "dropped") {
     const named = res.commits.map((c) => `${c.sha ? short(c.sha) : "?"} ${c.subject}`).join(", ");
     return handover(
@@ -239,9 +244,8 @@ export async function next(ctx) {
           `restacking ${branch} onto ${feature} conflicts in ${res.files.join(", ")}. ${feature} holds exactly the merged slice's tree, so this is not a squash conflict: inspect it by hand.`,
         );
       }
-      if (!pushWithLease(dir, branch, head, res.head)) {
-        return restackHandover({ kind: "lease", branch });
-      }
+      const refused = pushWithLease(dir, branch, head, res.head);
+      if (refused) return restackHandover(refused);
       head = res.head;
       record.pushed[branch] = head;
       if (base) base.fork = featureHead;

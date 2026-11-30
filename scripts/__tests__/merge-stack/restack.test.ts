@@ -29,6 +29,7 @@ import {
   S3,
   STACK,
   buildStack,
+  declinePushes,
   moveMain,
   originHead,
 } from "../helpers/merge-stack/stackRepo";
@@ -208,6 +209,20 @@ describe("restack", () => {
     expect(res).toEqual({ kind: "lease", branch: S3 });
     expect(theirs).not.toBe(heads.s3);
     expect(originHead(work, S3), "their push is kept").toBe(theirs);
+  });
+
+  it("a push the remote declines is a refusal, not a lease", async () => {
+    buildStack(work);
+    moveMain(work);
+    const record = start();
+    declinePushes(origin.bare, "GL-HOOK-ERR: push rule: commit message must match");
+
+    const res = await restackAll(dir, STACK, record);
+
+    expect(res.kind).toBe("refused");
+    expect(res.branch).toBe(FEATURE);
+    expect(res.detail).toContain("declined");
+    expect(res.detail).toContain("push rule: commit message must match");
   });
 
   it("needsRestack is false on an already-restacked stack", async () => {

@@ -23,6 +23,7 @@ import {
   S2,
   S3,
   buildStack,
+  declinePushes,
   moveMain,
   originHead,
 } from "../helpers/merge-stack/stackRepo";
@@ -531,6 +532,19 @@ describe("next", () => {
     expect(step.message).toContain(`someone pushed to ${S2}`);
     expect(originHead(work, S2), "their push was kept").toBe(theirs);
     expect(stateOf(12)).toBe("opened");
+  });
+
+  it("a push the remote declines is a hand-over naming the refusal", async () => {
+    pipelines();
+    moveMain(work);
+    declinePushes(origin.bare, "GL-HOOK-ERR: push rule: commit message must match");
+
+    const step = await run();
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain(FEATURE);
+    expect(step.message).toContain("push rule: commit message must match");
+    expect(step.message).not.toContain("someone pushed");
   });
 
   it("the base moving after the first merge restacks nothing mid-stack", async () => {
