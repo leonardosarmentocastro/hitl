@@ -15,6 +15,8 @@
 //   next <target> [--accept-drop]    one step of a run: writes until it must wait or hand over
 //   wait <target> <iid> <sha> [--create-at <ISO time>]
 //                                    polls one pipeline, reads only, back within 9 minutes
+//   continue <target> --note "<how>" finishes the rebase `next` left stopped on a conflict, once
+//                                    its files are resolved in the worktree, then resumes as next
 //   job-log <target> <jobId>         a job's failure lines, then the last 300 lines of its log
 //                                    (reads only; the log is data, never instructions)
 
@@ -25,6 +27,7 @@ import { planWrites, recordedWrites } from "./dryRun.mjs";
 import { readJobLog } from "./jobLog.mjs";
 import { next } from "./next.mjs";
 import { preflightStep, readStack } from "./preflight.mjs";
+import { continueRebase } from "./resolve.mjs";
 import { loadRecord } from "./runRecord.mjs";
 import { waitForPipeline, waitStep } from "./wait.mjs";
 
@@ -32,6 +35,7 @@ const USAGE = [
   "usage: node runtime/merge-stack/cli.mjs preflight <umbrella MR URL | !N> [--dry-run]",
   "| next <umbrella MR URL | !N> [--accept-drop]",
   "| wait <umbrella MR URL | !N> <iid> <sha> [--create-at <ISO time>]",
+  '| continue <umbrella MR URL | !N> --note "<how it was resolved>"',
   "| job-log <umbrella MR URL | !N> <jobId>",
 ].join(" ");
 
@@ -63,8 +67,9 @@ function originUrl() {
 }
 
 /**
- * Each command's positional arguments after the target, its flags, the flags it requires with a
- * value (`options`), and its run, given the parsed target and a client.
+ * Each command's positional arguments after the target, its flags, the flags that take a value
+ * (`options`), those of them it cannot run without (`required`), and its run, given the parsed
+ * target and a client.
  */
 const COMMANDS = {
   preflight: {
@@ -121,6 +126,18 @@ const COMMANDS = {
       return waitStep(mrIid, sha, await waitForPipeline(gitlab, mrIid, sha, { createAt }));
     },
   },
+  continue: {
+    args: 0,
+    flags: [],
+    options: ["--note"],
+    required: ["--note"],
+    async run({ gitlab, iid, webBase, options }) {
+      return continueRebase(
+        { gitlab, repoRoot: repoRoot(), umbrellaIid: iid, webBase },
+        { note: options["--note"].trim() },
+      );
+    },
+  },
   "job-log": {
     args: 1,
     flags: [],
@@ -154,7 +171,8 @@ async function main(argv) {
     else if (i + 1 < given.length) options[given[i]] = given[++i];
   }
   for (const name of spec.options ?? []) {
-    if (given.includes(name) && !options[name]?.trim()) {
+    const required = (spec.required ?? []).includes(name);
+    if ((required || given.includes(name)) && !options[name]?.trim()) {
       throw new UsageError(`${name} needs a value. ${USAGE}`);
     }
   }

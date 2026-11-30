@@ -7,10 +7,14 @@
 // is the umbrella stage's) → the resume check → per slice, bottom up: restack onto the feature
 // branch and retarget, wait for green, merge, check the feature branch's tree → the umbrella's
 // own green on the feature head → the wipe MR (`wipe.mjs`) → the umbrella and the final check
-// (`umbrella.mjs`), with the wipe's own resume check first. Every record change is saved before the next write. A merged umbrella skips
-// straight to its final check. A run that ends `done` or `failed`, or finds the umbrella merged
-// outside the run, removes its worktree. Fixing is not here: a red pipeline and a restack
-// conflict are hand-overs.
+// (`umbrella.mjs`), with the wipe's own resume check first. Every record change is saved before
+// the next write. A merged umbrella skips straight to its final check. A run that ends `done` or
+// `failed`, or finds the umbrella merged outside the run, removes its worktree.
+//
+// A restack conflict is left in progress for `continue` (`resolve.mjs`) in three places only:
+// the restack on the base, a slice's restack after a fix the run made on the slice below, and
+// the feature branch's rebase onto a moved base (`umbrella.mjs`); any other is a hand-over. A
+// rebase a session left stopped is aborted here and its restack starts again.
 
 import {
   closeWorktree,
@@ -28,6 +32,7 @@ import { renderProof } from "./proof.mjs";
 import {
   baseline,
   chainOf,
+  leaveConflict,
   needsRestack,
   pushWithLease,
   rebaseOnto,
@@ -129,11 +134,6 @@ function restackHandover(res) {
       { dropped: { branch: res.branch, commits: res.commits } },
     );
   }
-  if (res.kind === "conflict") {
-    return handover(
-      `restacking ${res.branch} onto ${res.ontoName} conflicts in ${res.files.join(", ")}. Resolve it by hand on the branch and push it. The re-run will then name the commits you resolved as dropped: re-run once more with --accept-drop to adopt your push.`,
-    );
-  }
   return handover(res.detail);
 }
 
@@ -141,7 +141,7 @@ function restackHandover(res) {
  * @param {{ gitlab: object; repoRoot: string; umbrellaIid: number; webBase?: string;
  *   acceptDrop?: boolean; now?: () => number; sleep?: (ms: number) => Promise<void>;
  *   hooks?: object }} ctx
- * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "done" | "failed";
+ * @returns {Promise<{ kind: "pause-drafts" | "handover" | "wait" | "conflict" | "done" | "failed";
  *   message: string; iid?: number; sha?: string }>}
  */
 export async function next(ctx) {
@@ -184,11 +184,18 @@ async function run(ctx, opened) {
   // Absent from records written before the umbrella stage existed.
   record.preWipe ??= null;
   record.umbrella ??= null;
+  record.resolved ??= [];
+  record.fixes ??= [];
+  record.attempts ??= {};
+  // A rebase the record left in progress was aborted by `openWorktree`: a session that died
+  // mid-resolution restarts that restack.
+  const stale = Boolean(record.rebaseInProgress);
+  record.rebaseInProgress = null;
   let noteId = loaded?.noteId ?? null;
   const save = async () => {
     noteId = await saveRecord(gitlab, umbrellaIid, noteId, record, renderProof(stack, record));
   };
-  if (!loaded) await save();
+  if (!loaded || stale) await save();
 
   const umbrellaCtx = {
     gitlab,
@@ -225,6 +232,7 @@ async function run(ctx, opened) {
   if (stack.merged === 0 && needsRestack(dir, stack)) {
     const res = await restackAll(dir, stack, record, {
       acceptDrop,
+      keepConflict: true,
       now,
       onPushed: async (branch) => {
         record.pushedAt[branch] = stamp();
@@ -232,7 +240,16 @@ async function run(ctx, opened) {
       },
     });
     if (res.kind === "conflict") {
-      return restackHandover({ ...res, ontoName: linkOf(res.branch).parent });
+      const { iid, parent } = linkOf(res.branch);
+      return leaveConflict(
+        { dir, record, save },
+        {
+          ...res,
+          iid: iid === "feature" ? umbrellaIid : iid,
+          ontoName: parent,
+          place: "restack",
+        },
+      );
     }
     if (res.kind !== "ok") return restackHandover(res);
     record.t0 = res.t0;
@@ -270,6 +287,7 @@ async function run(ctx, opened) {
   }
 
   let previous = last?.sha ?? null;
+  let previousIid = last?.iid ?? null;
   for (const slice of open) {
     const branch = slice.source;
     let head = remote(branch);
@@ -282,7 +300,25 @@ async function run(ctx, opened) {
         base && contains(dir, base.fork, head)
           ? base.fork
           : forkPoint(dir, head, previous ?? featureHead);
-      const res = rebaseOnto(dir, head, featureHead, upstream);
+      // Only a fix the run made on the slice below can make this rebase conflict (it may touch
+      // lines this slice changes): that one is left for resolving.
+      const fixedBelow = record.fixes.some((f) => f.iid === previousIid);
+      const res = rebaseOnto(dir, head, featureHead, upstream, { keep: fixedBelow });
+      if (res.kind === "conflict" && fixedBelow) {
+        return leaveConflict(
+          { dir, record, save },
+          {
+            ...res,
+            branch,
+            onto: featureHead,
+            from: head,
+            upstream,
+            iid: slice.iid,
+            ontoName: feature,
+            place: "slice",
+          },
+        );
+      }
       if (res.kind === "conflict") {
         return handover(
           `restacking ${branch} onto ${feature} conflicts in ${res.files.join(", ")}. ${feature} holds exactly the merged slice's tree, so this is not a squash conflict: inspect it by hand.`,
@@ -337,6 +373,7 @@ async function run(ctx, opened) {
     await save();
     if (!merged.ok) return landedHandover(slice.iid, feature, head);
     previous = head;
+    previousIid = slice.iid;
   }
 
   // Resume: the wipe MR this run merged (it saved `preWipe` first) whose tree check was never

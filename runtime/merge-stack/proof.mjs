@@ -1,7 +1,8 @@
 // /hitl:merge-stack — the proof: the human lines of the run record, rendered from its data. The
 // same lines head the note on the umbrella and the session's summary, so the completed record is
-// the proof: the baseline, the restack check, every write, one line per merge with its tree check,
-// the umbrella's merge and the final check.
+// the proof: the baseline, the restack check and every conflict resolved in it (the one commit
+// allowed to differ from its baseline, with both patch-ids and its diff), every write, one line
+// per merge with its tree check, every fix commit, the umbrella's merge and the final check.
 
 const short = (sha) => (sha ?? "").slice(0, 8);
 
@@ -31,8 +32,29 @@ export function renderProof(stack, record) {
       `- Project: squash ${facts.squashOption}; approval reset on push: ${reset(facts.resetOnPush)}.`,
     );
   }
+  const resolved = record.resolved ?? [];
   if (record.t0) {
-    lines.push(`- T0 ${short(record.t0)}: every slice's change unchanged by the restack.`);
+    const except = resolved.length > 0 ? ", except the resolved conflicts below" : "";
+    lines.push(`- T0 ${short(record.t0)}: every slice's change unchanged by the restack${except}.`);
+  }
+  if (resolved.length > 0) {
+    lines.push("- Resolved conflicts (each the only commit allowed to differ from its baseline):");
+    for (const r of resolved) {
+      const ids = `patch-id ${(r.oldPatchId ?? "").slice(0, 12) || "empty"} → ${(r.newPatchId ?? "").slice(0, 12) || "empty"}`;
+      const at = r.commit ? short(r.commit) : "the commit emptied by the resolution";
+      lines.push(`  - ${r.branch}: ${r.files.join(", ")} — ${r.note} (${at}, ${ids})`);
+      if (r.diff)
+        lines.push(
+          "",
+          "    ```diff",
+          ...r.diff
+            .trimEnd()
+            .split("\n")
+            .map((l) => `    ${l}`),
+          "    ```",
+          "",
+        );
+    }
   }
 
   for (const w of record.writes) {

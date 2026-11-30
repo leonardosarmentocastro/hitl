@@ -235,6 +235,18 @@ describe("merge-stack cli next and wait", () => {
     expect(fake.requests().filter((q) => q.method !== "GET")).toEqual([]);
   });
 
+  it("continue needs --note with a value", () => {
+    for (const args of [
+      ["continue", "!10"],
+      ["continue", "!10", "--note", " "],
+    ]) {
+      const r = run(args, ENV());
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("--note");
+    }
+    expect(fake.requests()).toHaveLength(0);
+  });
+
   it("job-log needs a job id", () => {
     const r = run(["job-log", "!10", "seventy"], ENV());
     expect(r.status).toBe(1);

@@ -1,10 +1,11 @@
 // /hitl:merge-stack — step 4 of a run: the umbrella, once every slice and the wipe MR are in the
-// feature branch. Ported from the original `umbrella.mjs`, without its conflict-resolution path
-// (that is the fixing slice's): a conflict here is a hand-over.
+// feature branch. Ported from the original `umbrella.mjs`.
 //
 // Entering the stage, once: the feature branch is rebased onto the base if the base moved (under
 // the fingerprint check, pushed with lease), and the stage records `F` (the head it settles on),
-// `B` (its fork from the base) and when it settled. Then the gate, which is the operator's call:
+// `B` (its fork from the base) and when it settled. A conflict in that rebase is left in progress
+// for `continue`: the stage is saved as `conflict` at the unrebased head, entered again by the
+// next call (a stale rebase restarts), and settled on the resolved head by `featureResolved`. Then the gate, which is the operator's call:
 // - after a wipe merged by this run, on a head it did not rebase, the umbrella's green on the
 //   pre-wipe head stands, if the wipe changed nothing outside `docs/superpowers/`; anything else
 //   is a hand-over; a head that already holds a base that moved since that green (a rebase whose
@@ -26,7 +27,7 @@ import { contains, ensureCommit, fingerprint, forkPoint, git, headOf } from "./g
 import { finalCheck } from "./finalCheck.mjs";
 import { mergeSlice } from "./mergeSlice.mjs";
 import { renderProof } from "./proof.mjs";
-import { pushWithLease, rebaseOnto } from "./restack.mjs";
+import { leaveConflict, pushWithLease, rebaseOnto } from "./restack.mjs";
 
 const DOCS = "docs/superpowers/";
 const OUTSIDE_DOCS = [".", ":(exclude)docs/superpowers/"];
@@ -80,10 +81,21 @@ async function enter(ctx, stack, record) {
     const fork = forkPoint(dir, F, baseHead);
     u.fingerprint = fingerprint(dir, fork, F);
     await hooks.beforeFeatureRebase?.(u);
-    const res = rebaseOnto(dir, F, baseHead, fork);
+    const res = rebaseOnto(dir, F, baseHead, fork, { keep: true });
     if (res.kind === "conflict") {
-      return handover(
-        `rebasing ${feature} onto ${base} conflicts in ${res.files.join(", ")}; nothing was pushed. Merge ${base} into ${feature} by hand, resolve, push, and re-run /hitl:merge-stack.`,
+      record.umbrella = { ...u, F, B: fork, conflict: true, seenAt: iso(now) };
+      return leaveConflict(
+        { dir, record, save },
+        {
+          ...res,
+          branch: feature,
+          onto: baseHead,
+          from: F,
+          upstream: fork,
+          iid: stack.umbrella.iid,
+          ontoName: base,
+          place: "umbrella",
+        },
       );
     }
     const after = fingerprint(dir, forkPoint(dir, res.head, baseHead), res.head);
@@ -142,6 +154,16 @@ async function enter(ctx, stack, record) {
   record.umbrella = u;
   await save();
   return null;
+}
+
+/**
+ * `continue` finished and pushed the feature branch's rebase onto the base (`onto`), its own
+ * change now `fp`: the stage settles on that head as one this run rebased.
+ */
+export function featureResolved(record, head, onto, fp, now) {
+  const u = record.umbrella;
+  delete u.conflict;
+  Object.assign(u, { F: head, B: onto, fingerprint: fp, rebased: true, seenAt: iso(now) });
 }
 
 /**
@@ -260,7 +282,8 @@ async function finish(ctx, stack, record) {
   const { dir, save } = ctx;
   const { iid, target: base } = stack.umbrella;
   const u = record.umbrella;
-  if (!u) return mergedOutsideRun(iid);
+  // A stage stuck on its entry conflict never settled on a head to prove.
+  if (!u || u.conflict) return mergedOutsideRun(iid);
   if (u.M == null) {
     // Merged, and this run never recorded it: by hand, or the run stopped right after merging.
     const { mr, M } = await mergeCommitOf(ctx, iid);
@@ -313,7 +336,7 @@ async function finish(ctx, stack, record) {
  *   sleep?: (ms: number) => Promise<void>; hooks?: object; noteUrl: () => string;
  *   verdict: (iid: number, sha: string, pushedAt?: string) => Promise<{ kind: string;
  *   message?: string }> }} ctx
- * @returns {Promise<{ kind: "wait" | "handover" | "done" | "failed"; message: string;
+ * @returns {Promise<{ kind: "wait" | "handover" | "conflict" | "done" | "failed"; message: string;
  *   iid?: number; sha?: string }>}
  */
 export async function umbrellaStep(ctx, stack, record) {
@@ -323,7 +346,8 @@ export async function umbrellaStep(ctx, stack, record) {
   if (record.umbrella) {
     const changed = await operatorChange(ctx, stack, record);
     if (changed) return changed;
-  } else {
+  }
+  if (!record.umbrella || record.umbrella.conflict) {
     const stuck = await enter(ctx, stack, record);
     if (stuck) return stuck;
   }

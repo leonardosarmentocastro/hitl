@@ -219,14 +219,46 @@ export function pushWithLease(dir, branch, expected, sha) {
 }
 
 /**
+ * A conflict left in progress for resolving, as the step `next` and `continue` return. `iid` is
+ * the MR the resolution's note goes on (the umbrella's for the feature branch); `ontoName` names
+ * what the branch is replayed onto.
+ */
+export const conflictStep = ({ branch, files, iid, ontoName }, dir, message) => ({
+  kind: "conflict",
+  message:
+    message ??
+    `restacking ${branch} onto ${ontoName} conflicts in ${files.join(", ")}. Resolve them in ${dir}, then run continue.`,
+  branch,
+  files,
+  worktree: dir,
+  iid,
+});
+
+/**
+ * Record a rebase stopped on a conflict (saved before returning), and the step for it. `place`
+ * is where it stopped: `restack` (step 1), `slice` (a slice's restack after a fix below it) or
+ * `umbrella` (the feature branch onto a moved base). The patch-ids of the commits it replays are
+ * kept: `continue` lets only the resolved ones differ.
+ */
+export async function leaveConflict({ dir, record, save }, conflict) {
+  const { branch, onto, from, upstream, files, iid, ontoName, place } = conflict;
+  const patchIds = perCommitPatchIds(dir, upstream, from);
+  record.rebaseInProgress = { branch, onto, from, upstream, files, iid, ontoName, place, patchIds };
+  await save();
+  return conflictStep(conflict, dir);
+}
+
+/**
  * Restack the feature branch on the base and each open slice on the one below, bottom up,
  * saving each push into `record` (and through `onPushed`). Every branch must still match its
- * baseline fingerprint. A conflict is aborted and reported.
- * Hooks: `acceptDrop`, `now`, `onPushed`; for tests `stopAfter` (stop after that many branches)
- * and `beforePush`.
+ * baseline fingerprint (a resolved branch's is its resolved change, set by `continue`). A
+ * conflict is aborted and reported, or with `keepConflict` left in progress in `dir`.
+ * Hooks: `acceptDrop`, `keepConflict`, `now`, `onPushed`; for tests `stopAfter` (stop after that
+ * many branches) and `beforePush`.
  * @returns {Promise<
  *   | { kind: "ok"; t0: string; pushed: string[] }
- *   | { kind: "conflict"; branch: string; files: string[]; onto: string; from: string }
+ *   | { kind: "conflict"; branch: string; files: string[]; onto: string; from: string;
+ *       upstream: string }
  *   | { kind: "fault"; branch: string; detail: string }
  *   | { kind: "dropped"; branch: string; commits: { sha: string; subject: string }[] }
  *   | { kind: "lease"; branch: string }
@@ -234,7 +266,8 @@ export function pushWithLease(dir, branch, expected, sha) {
  *   | { kind: "stopped"; pushed: string[] }>}
  */
 export async function restackAll(dir, stack, record, hooks = {}) {
-  const { stopAfter, beforePush, onPushed, acceptDrop = false, now = Date.now } = hooks;
+  const { stopAfter, beforePush, onPushed, acceptDrop = false, keepConflict = false } = hooks;
+  const { now = Date.now } = hooks;
   const links = chainOf(stack);
   const heads = { [links[0].parent]: remote(dir, links[0].parent) };
   for (const { branch } of links) heads[branch] = remote(dir, branch);
@@ -248,8 +281,10 @@ export async function restackAll(dir, stack, record, hooks = {}) {
     const from = heads[branch];
     if (!contains(dir, heads[parent], from)) {
       const base = snapOf(record, link);
-      const res = rebaseOnto(dir, from, heads[parent], base.fork);
-      if (res.kind === "conflict") return { ...res, branch, onto: heads[parent], from };
+      const res = rebaseOnto(dir, from, heads[parent], base.fork, { keep: keepConflict });
+      if (res.kind === "conflict") {
+        return { ...res, branch, onto: heads[parent], from, upstream: base.fork };
+      }
       const fp = fingerprint(dir, forkPoint(dir, res.head, heads[parent]), res.head);
       if (fp !== base.fingerprint) {
         return {

@@ -277,7 +277,7 @@ describe("next", () => {
       expect(stateOf(11)).toBe("opened");
     });
 
-  it("a conflict on restack is a hand-over in this slice", async () => {
+  it("a conflict on restack is left for resolving, nothing pushed or merged", async () => {
     commit(work, S1, { "a.txt": withLine(5, "slice five") }, "slice 1: a");
     commit(work, "main", { "a.txt": withLine(5, "main five") }, "main: a");
     pipelines();
@@ -285,10 +285,10 @@ describe("next", () => {
 
     const step = await run();
 
-    expect(step.kind).toBe("handover");
+    expect(step.kind).toBe("conflict");
     expect(step.message).toContain(S1);
     expect(step.message).toContain("a.txt");
-    expect(step.message).toContain("--accept-drop");
+    expect(step.message).toContain("run continue");
     expect(originHead(work, S1)).toBe(s1);
     expect(pushes()).toEqual([]);
   });
