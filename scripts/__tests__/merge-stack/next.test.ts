@@ -212,6 +212,24 @@ describe("next", () => {
     expect(step.message).toMatch(/no pipeline/i);
   });
 
+  it("no pipeline on a head the run never pushed: 59 minutes waits, 61 hands over", async () => {
+    // The base did not move: nothing is restacked, so the run pushes nothing to !11.
+    gitlab.setPipeline(12, heads.s2, "success");
+    gitlab.setPipeline(13, heads.s3, "success");
+    const first = await run();
+    expect([first.kind, first.iid, first.sha]).toEqual(["wait", 11, heads.s1]);
+    expect(gitlab.calls.filter((c) => c.method === "merge")).toEqual([]);
+
+    const soon = await run({ now: () => Date.now() + 59 * 60_000 });
+    expect(soon.kind).toBe("wait");
+    const step = await run({ now: () => Date.now() + 61 * 60_000 });
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain("!11");
+    expect(step.message).toContain(heads.s1.slice(0, 8));
+    expect(step.message).toMatch(/no pipeline/i);
+  });
+
   it("waits on a running pipeline", async () => {
     pipelines({ 12: "running" });
     const first = await run();

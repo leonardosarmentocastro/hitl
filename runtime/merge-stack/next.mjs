@@ -70,14 +70,14 @@ async function collectGreens(gitlab, dir, open, record) {
  * What the slice's pipeline for `sha` says: green, wait, or hand over. Red (failed), canceled and
  * skipped hand over. No pipeline yet, `manual`, or any running status waits, for at most 60
  * minutes from the pipeline's `created_at`, or, with no pipeline, from `pushedAt` (when this run
- * pushed `sha`).
+ * pushed `sha`, else when it first saw `sha` waiting).
  */
 async function pipelineVerdict(gitlab, iid, sha, now, pushedAt) {
   const pipeline = (await gitlab.listMrPipelines(iid)).find((p) => p.sha === sha);
   if (!pipeline) {
     if (pushedAt && now() - Date.parse(pushedAt) > TIMEOUT_MS) {
       return handover(
-        `no pipeline appeared on !${iid} for ${short(sha)} in the 60 minutes since it was pushed. Start one on the branch and re-run /hitl:merge-stack.`,
+        `no pipeline appeared on !${iid} for ${short(sha)} in 60 minutes. Start one on the branch and re-run /hitl:merge-stack.`,
       );
     }
     return { kind: "wait" };
@@ -253,10 +253,18 @@ export async function next(ctx) {
     }
 
     if (!record.greens.includes(treeOf(dir, head))) {
-      const pushedAt = record.pushed[branch] === head ? record.pushedAt[branch] : undefined;
+      // The 60 minutes run from this run's push of `head`, else from when it first saw `head`
+      // waiting (a head it never pushed: the base did not move, or the operator pushed it).
+      record.waitingSince ??= {};
+      const pushedAt =
+        record.pushed[branch] === head ? record.pushedAt[branch] : record.waitingSince[head];
       const verdict = await pipelineVerdict(gitlab, slice.iid, head, now, pushedAt);
       if (verdict.kind === "handover") return verdict;
       if (verdict.kind === "wait") {
+        if (pushedAt === undefined) {
+          record.waitingSince[head] = stamp();
+          await save();
+        }
         return {
           kind: "wait",
           message: `Waiting for the pipeline on !${slice.iid} (${short(head)}).`,

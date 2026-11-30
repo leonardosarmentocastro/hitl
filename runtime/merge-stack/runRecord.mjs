@@ -14,6 +14,7 @@
 //   facts: { squashOption: string; protectedBranches: string[]; resetOnPush: boolean | null };
 //   pushed: Record<string, string>;
 //   pushedAt: Record<string, string>;
+//   waitingSince?: Record<string, string>;
 //   writes: Write[];
 //   t0: string | null;
 //   merges: { iid: number; head: string; commit: string | null; tree: string; ok: boolean;
@@ -33,6 +34,7 @@ export function newRecord(baseline, facts) {
     facts,
     pushed: {},
     pushedAt: {},
+    waitingSince: {},
     writes: [],
     t0: null,
     merges: [],
