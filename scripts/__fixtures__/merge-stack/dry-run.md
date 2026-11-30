@@ -40,6 +40,13 @@ Expected:
   feat/demo`, `retarget: !4 (feat/demo-wipe) to feat/demo` before `mark !4 ready`, and
   `merge !4` before `merge: !3 (feat/demo) into main`.
 - `$W/requests.log` holds only `GET` lines, and nothing printed contains `glpat-dry-run`.
-- Without `--dry-run`: `Running a merge is not available yet: only --dry-run.`
+- Without `--dry-run` (`/hitl:merge-stack !3`): `next '!3'` passes the preflight, reads the
+  token's user (`GET /api/v4/user`) and the umbrella's notes (no run record yet), then exits 1
+  with no JSON step and a stderr line starting `merge-stack: git worktree add`, because the
+  fake is not a git server and `$W/repo` has no commits. Per the command's run loop this is a
+  hand-over: the stderr line is printed with "re-running `/hitl:merge-stack` resumes the run",
+  and the loop stops. `$W/requests.log` still holds only `GET` lines: no note was created.
+  (The loop past this point — `wait`, merges, `done-slices` — is covered by `next.test.ts`
+  over a real git origin.)
 
 Stop the server afterwards (`kill %1`).
