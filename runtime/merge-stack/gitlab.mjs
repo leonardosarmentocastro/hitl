@@ -5,7 +5,8 @@
 import { api, paged } from "../pr/gitlab.mjs";
 import { problemMessage, resolveHost } from "../pr/host.mjs";
 
-const MR_PATH = /^\/(.+?)\/-\/merge_requests\/(\d+)\/?$/;
+// An MR page or one of its tabs (`/diffs`, `/commits`, `/pipelines`), as copied from a browser.
+const MR_PATH = /^\/(.+?)\/-\/merge_requests\/(\d+)(?:\/[a-z_]+)?\/?$/;
 
 /**
  * The umbrella the command runs on: `!N` (the project is origin's) or an MR URL of origin's
@@ -55,7 +56,11 @@ export function createGitlab({ apiBase, project, token }) {
   const ctx = { apiBase, project, token };
   const mr = (iid) => `/merge_requests/${iid}`;
   return {
-    getMr: async (iid) => (await api(ctx, "GET", mr(iid))).json,
+    // `allowMissing`: an MR that does not exist (404) is null instead of a GitLab failure.
+    getMr: async (iid, { allowMissing = false } = {}) => {
+      const { status, json } = await api(ctx, "GET", mr(iid), { allow: allowMissing ? [404] : [] });
+      return status === 404 ? null : json;
+    },
     getApprovals: async (iid) => {
       const { json } = await api(ctx, "GET", `${mr(iid)}/approvals`);
       return { approved: Boolean(json?.approved) };

@@ -26,6 +26,29 @@ describe("parseTarget", () => {
     });
   });
 
+  for (const tab of ["diffs", "commits", "pipelines", "diffs/"])
+    it(`accepts an MR URL copied from the ${tab} sub-tab`, () => {
+      expect(
+        parseTarget(`https://gitlab.example/g/r/-/merge_requests/12/${tab}`, ORIGIN, ENV),
+      ).toMatchObject({ iid: 12 });
+    });
+
+  it("accepts an MR URL with a query or a fragment", () => {
+    expect(
+      parseTarget(
+        "https://gitlab.example/g/r/-/merge_requests/12/diffs?view=inline#note_1",
+        ORIGIN,
+        ENV,
+      ),
+    ).toMatchObject({ iid: 12 });
+  });
+
+  it("refuses an MR URL whose sub-path is not one segment", () => {
+    expect(
+      parseTarget("https://gitlab.example/g/r/-/merge_requests/12/diffs/extra", ORIGIN, ENV),
+    ).toHaveProperty("error");
+  });
+
   it("refuses a URL for another project", () => {
     const r = parseTarget("https://gitlab.example/g/other/-/merge_requests/12", ORIGIN, ENV);
     expect(r).toHaveProperty("error");
@@ -64,6 +87,11 @@ describe("createGitlab against the fake server", () => {
   it("reads approval-rule state from approved", async () => {
     fake.setState({ ...BASE, approvals: { 5: { approved: true } } });
     expect(await client().getApprovals(5)).toEqual({ approved: true });
+  });
+
+  it("an MR that does not exist is null with allowMissing, the 404 allowed", async () => {
+    fake.setState(BASE);
+    expect(await client().getMr(99, { allowMissing: true })).toBeNull();
   });
 
   it("an unreadable project approval setting is null", async () => {
