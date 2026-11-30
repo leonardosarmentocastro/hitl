@@ -4,6 +4,10 @@ What changes for a repository that has hitl installed, or for someone who runs i
 
 ## Unreleased
 
+## 0.6.0
+
+- Proof obligations (#91)
+
 ## 0.5.0
 
 - `/hitl:merge-stack`: merge a hitl stack on GitLab, bottom up (#84)
