@@ -143,6 +143,8 @@ export async function next(ctx) {
 
   const feature = stack.umbrella.source;
   const dir = openWorktree(repoRoot, worktreeName(repoRoot, umbrellaIid));
+  const last = stack.slices[stack.merged - 1];
+  if (last) ensureCommit(dir, last.sha, `refs/merge-requests/${last.iid}/head`);
   const loaded = await loadRecord(gitlab, umbrellaIid);
   const record = loaded?.data ?? newRecord(baseline(dir, stack), stack.facts);
   let noteId = loaded?.noteId ?? null;
@@ -192,8 +194,6 @@ export async function next(ctx) {
   }
 
   // Resume: a merged slice of this run whose tree check was never recorded.
-  const last = stack.slices[stack.merged - 1];
-  if (last) ensureCommit(dir, last.sha, `refs/merge-requests/${last.iid}/head`);
   if (
     last &&
     record.baseline.slices[last.source] &&

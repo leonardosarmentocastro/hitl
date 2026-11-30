@@ -53,13 +53,22 @@ function snapAt(dir, head, parentHead) {
   };
 }
 
-/** @returns {import("./runRecord.mjs").RunRecord["baseline"]} */
+/**
+ * Each open slice sits on its parent's head; the lowest one, when the slice below it was merged
+ * before the run and it still holds that slice's head, sits on that head, so its baseline holds
+ * only its own commits, not the merged slice's (the feature branch holds those as one squash).
+ * The merged slice's head must be a local commit (`ensureCommit`).
+ * @returns {import("./runRecord.mjs").RunRecord["baseline"]}
+ */
 export function baseline(dir, stack) {
   const [featureLink, ...slices] = chainOf(stack);
   const base = remote(dir, featureLink.parent);
   const out = { base, feature: snapAt(dir, remote(dir, featureLink.branch), base), slices: {} };
-  for (const { branch, parent } of slices) {
-    out.slices[branch] = snapAt(dir, remote(dir, branch), remote(dir, parent));
+  const below = stack.slices.filter((s) => s.state === "merged").at(-1);
+  for (const [i, { branch, parent }] of slices.entries()) {
+    const head = remote(dir, branch);
+    const onMerged = i === 0 && below?.sha && contains(dir, below.sha, head);
+    out.slices[branch] = snapAt(dir, head, onMerged ? below.sha : remote(dir, parent));
   }
   return out;
 }

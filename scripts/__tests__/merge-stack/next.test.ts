@@ -473,6 +473,49 @@ describe("next", () => {
     expect(mergedOrder()).toEqual([11, 12, 13]);
   });
 
+  it("a slice merged before the run is not replayed into the slice above it", async () => {
+    // Slice 1's two commits change one line; it was merged by hand before the first run.
+    commit(work, S1, { "s1.txt": "s1 edited\n" }, "slice 1: edit");
+    sh(work, ["fetch", "--quiet", "origin"]);
+    sh(work, ["checkout", "--quiet", "-B", S2, `origin/${S1}`]);
+    sh(work, ["cherry-pick", heads.s2first, heads.s2]);
+    sh(work, ["push", "--quiet", "--force", "origin", `${S2}:refs/heads/${S2}`]);
+    branchFrom(work, S3, originHead(work, S2));
+    commit(work, S3, { "c.txt": "c\n" }, "slice 3");
+    await gitlab.merge(11, { sha: originHead(work, S1), squash: true });
+
+    const first = await run();
+    expect([first.kind, first.iid], first.message).toEqual(["wait", 12]);
+    gitlab.setPipeline(12, first.sha, "failed");
+    expect((await run()).kind).toBe("handover");
+    const fixed = commit(work, S2, { "b3.txt": "b3\n" }, "slice 2: fix");
+    gitlab.setPipeline(12, fixed, "success");
+
+    const step = await drive();
+
+    expect(step.kind, step.message).toBe("done-slices");
+    expect(mergedOrder()).toEqual([11, 12, 13]);
+    const kinds = (await record()).writes.map((w: { kind: string }) => w.kind);
+    expect(kinds).not.toContain("accept-drop");
+  });
+
+  it("an operator fix above a slice merged before the run names no dropped commit", async () => {
+    await gitlab.merge(11, { sha: heads.s1, squash: true });
+    const first = await run();
+    expect([first.kind, first.iid], first.message).toEqual(["wait", 12]);
+    gitlab.setPipeline(12, first.sha, "failed");
+    expect((await run()).kind).toBe("handover");
+    const fixed = commit(work, S2, { "b3.txt": "b3\n" }, "slice 2: fix");
+    gitlab.setPipeline(12, fixed, "success");
+
+    const step = await drive();
+
+    expect(step.kind, step.message).toBe("done-slices");
+    expect((await record()).writes.map((w: { kind: string }) => w.kind)).not.toContain(
+      "accept-drop",
+    );
+  });
+
   it("a push during the restack is a lease hand-over", async () => {
     pipelines();
     await gitlab.merge(11, { sha: heads.s1, squash: true });
