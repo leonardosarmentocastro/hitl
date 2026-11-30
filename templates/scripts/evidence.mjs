@@ -52,6 +52,17 @@
 //     `slice <N>`) and its rows passing out of the total (`not measured` for an obligation
 //     without rows); then every failing or unmeasured row, one `## Needs you` line each, no cap.
 //     A --pr for a slice no file has is ignored. Notes and the repair flag are not shown.
+//   splice --body <file> --block <file> [--needs-you <file> --old-needs-you <file>]
+//     Print the PR body with the lines from `<!-- evidence -->` to `<!-- /evidence -->` replaced
+//     by the block (a file that begins and ends with those lines, as render or summary print
+//     it). A body without the markers gains the block before its first `<details>` line, or at
+//     its end, one blank line from each neighbour. With --needs-you: in the body's
+//     `## Needs you` section (before the fold, outside the markers, up to the next `## ` line,
+//     marker or `<details>`), the lines `- O<N> · `, the lines `- Evidence: ` and the non-blank
+//     lines of --old-needs-you are removed and the non-blank lines of --needs-you appended; a
+//     section left empty goes with its heading; a missing one is created after `## Why` when
+//     there is a line to write. Lines are compared without one trailing `\r`; lines written
+//     take the body's line ending; every other byte is kept.
 //   scan --folder <dir> [--env-file <file>]...
 //     Refuse a folder that holds a symbolic link (never followed), or a text file (no NUL byte
 //     in its first 8000 bytes) holding, as a plain substring, a value longer than eight
@@ -144,6 +155,11 @@
 //   evidence: <results.json>: slice <N> given twice
 //   evidence: <results.json>: O<N> is already reported by slice <M>
 //   evidence: --pr <value>: expected <slice>=<ref> with a ref like #12 or !12
+//   evidence: usage: evidence.mjs splice --body <file> --block <file> [--needs-you <file> --old-needs-you <file>]
+//   evidence: <body>: evidence markers are unbalanced
+//   evidence: <block>: not an evidence block
+//   evidence: <body>: no '## Why' section to place '## Needs you' after
+//   evidence: splice: --needs-you and --old-needs-you go together
 //   evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...
 //   evidence: <file>: symlink
 //   evidence: <file>: holds the value of <KEY> from <env file>
@@ -215,6 +231,8 @@ const SETTINGS = ".claude/settings.local.json";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const SUMMARY_USAGE =
   "evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]...";
+const SPLICE_USAGE =
+  "evidence: usage: evidence.mjs splice --body <file> --block <file> [--needs-you <file> --old-needs-you <file>]";
 const OPEN_MARK = "<!-- evidence -->";
 const CLOSE_MARK = "<!-- /evidence -->";
 const MAX_ROWS = 40;
@@ -1280,6 +1298,175 @@ function summary(argv) {
   return { code: 0, out: `${out.join("\n")}\n` };
 }
 
+/** A line without its one trailing `\r`. */
+const bare = (line) => line.replace(/\r$/, "");
+
+/** The non-blank lines of a text, each without its trailing `\r`. */
+const nonBlank = (text) =>
+  text
+    .split("\n")
+    .map(bare)
+    .filter((l) => l.trim() !== "");
+
+/**
+ * `splice`: a PR body with the text between the evidence markers replaced by a block (inserted
+ * above the fold when the body has none) and, with --needs-you, the evidence lines of its
+ * `## Needs you` section replaced. Every other byte of the body is kept.
+ */
+function splice(argv) {
+  let args;
+  try {
+    args = readArgs(argv, {
+      single: ["body", "block", "needs-you", "old-needs-you"],
+      lists: [],
+      flags: [],
+    });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [SPLICE_USAGE] };
+    throw e;
+  }
+  const one = (name) => args.single[name] ?? [];
+  if (
+    args.positional.length > 0 ||
+    ["body", "block", "needs-you", "old-needs-you"].some((n) => one(n).length > 1) ||
+    one("body").length === 0 ||
+    one("block").length === 0
+  )
+    return { code: 2, err: [SPLICE_USAGE] };
+  const errors = [];
+  const paired = one("needs-you").length === one("old-needs-you").length;
+  if (!paired) errors.push("evidence: splice: --needs-you and --old-needs-you go together");
+  const texts = {};
+  for (const name of ["body", "block", "needs-you", "old-needs-you"]) {
+    const path = one(name)[0];
+    if (path === undefined) continue;
+    if (!existsSync(path)) {
+      errors.push(`evidence: ${path}: no such file`);
+      continue;
+    }
+    try {
+      texts[name] = readFileSync(path, "utf8");
+    } catch (e) {
+      errors.push(unreadable(path, e));
+    }
+  }
+  const bodyPath = one("body")[0];
+  const blockPath = one("block")[0];
+  let block;
+  if (texts.block !== undefined) {
+    block = texts.block.split("\n").map(bare);
+    if (block[block.length - 1] === "") block.pop();
+    if (block.length < 2 || block[0] !== OPEN_MARK || block[block.length - 1] !== CLOSE_MARK) {
+      errors.push(`evidence: ${blockPath}: not an evidence block`);
+      block = undefined;
+    }
+  }
+  const marks = (lines) => ({
+    open: lines.flatMap((l, i) => (bare(l) === OPEN_MARK ? [i] : [])),
+    close: lines.flatMap((l, i) => (bare(l) === CLOSE_MARK ? [i] : [])),
+  });
+  let lines;
+  let trailing = false;
+  let cr = "";
+  if (texts.body !== undefined) {
+    const nl = texts.body.indexOf("\n");
+    cr = nl > 0 && texts.body[nl - 1] === "\r" ? "\r" : "";
+    lines = texts.body.split("\n");
+    if (lines[lines.length - 1] === "") {
+      lines.pop();
+      trailing = true;
+    }
+    const { open, close } = marks(lines);
+    const balanced =
+      (open.length === 0 && close.length === 0) ||
+      (open.length === 1 && close.length === 1 && open[0] < close[0]);
+    if (!balanced) errors.push(`evidence: ${bodyPath}: evidence markers are unbalanced`);
+  }
+  if (errors.length > 0) return { code: 2, err: errors };
+
+  const isBlank = (i) => i >= 0 && i < lines.length && bare(lines[i]).trim() === "";
+  const written = (text) => `${text}${cr}`;
+  /** Insert `added` before index `at`, a blank line between it and each non-blank neighbour. */
+  const insertAt = (at, added) => {
+    const before = at > 0 && !isBlank(at - 1) ? [written("")] : [];
+    const after = at < lines.length && !isBlank(at) ? [written("")] : [];
+    if (at === lines.length && !trailing && lines.length > 0) {
+      lines[lines.length - 1] = written(lines[lines.length - 1]);
+      trailing = true;
+    }
+    lines.splice(at, 0, ...before, ...added.map(written), ...after);
+  };
+
+  if (one("needs-you").length === 1) {
+    const fresh = nonBlank(texts["needs-you"]);
+    const old = new Set(nonBlank(texts["old-needs-you"]));
+    const details = lines.findIndex((l) => bare(l) === "<details>");
+    const limit = details === -1 ? lines.length : details;
+    const { open, close } = marks(lines);
+    const inside = (i) => open.length === 1 && i >= open[0] && i <= close[0];
+    const ends = (l) =>
+      bare(l).startsWith("## ") || bare(l) === OPEN_MARK || bare(l) === "<details>";
+    const sectionEnd = (from) => {
+      let k = from + 1;
+      while (k < limit && !ends(lines[k])) k += 1;
+      return k;
+    };
+    let heading = -1;
+    for (let i = 0; i < limit; i += 1)
+      if (!inside(i) && bare(lines[i]) === "## Needs you") {
+        heading = i;
+        break;
+      }
+    if (heading !== -1) {
+      const end = sectionEnd(heading);
+      const kept = lines.slice(heading + 1, end).filter((l) => {
+        const t = bare(l);
+        return !(/^- O[1-9][0-9]* · /.test(t) || t.startsWith(NOTE_PREFIX) || old.has(t));
+      });
+      let last = -1;
+      kept.forEach((l, k) => {
+        if (bare(l).trim() !== "") last = k;
+      });
+      if (last === -1 && fresh.length === 0) {
+        lines.splice(heading, end - heading);
+        if (heading > 0 && !isBlank(heading - 1) && heading < lines.length)
+          lines.splice(heading, 0, written(""));
+      } else {
+        if (last === -1) {
+          // Only blank lines are left: the new lines go after one blank line under the heading.
+          kept.splice(0, kept.length, written(""), written(""));
+          last = 0;
+        }
+        kept.splice(last + 1, 0, ...fresh.map(written));
+        lines.splice(heading + 1, end - heading - 1, ...kept);
+      }
+    } else if (fresh.length > 0) {
+      let why = -1;
+      for (let i = 0; i < limit; i += 1)
+        if (!inside(i) && bare(lines[i]) === "## Why") {
+          why = i;
+          break;
+        }
+      if (why === -1)
+        return {
+          code: 2,
+          err: [`evidence: ${bodyPath}: no '## Why' section to place '## Needs you' after`],
+        };
+      const at = sectionEnd(why);
+      const section = ["## Needs you", "", ...fresh];
+      insertAt(at, section);
+    }
+  }
+
+  const { open, close } = marks(lines);
+  if (open.length === 1) lines.splice(open[0], close[0] - open[0] + 1, ...block.map(written));
+  else {
+    const details = lines.findIndex((l) => bare(l) === "<details>");
+    insertAt(details === -1 ? lines.length : details, block);
+  }
+  return { code: 0, out: lines.join("\n") + (trailing ? "\n" : "") };
+}
+
 /**
  * The results of a run that was not usable twice, rebuilt from the objective: every obligation
  * of the objective in its order, with its heading; one the file holds whole, with at least one
@@ -1767,16 +1954,18 @@ function main(argv) {
               ? salvage(rest)
               : sub === "summary"
                 ? summary(rest)
-                : sub === "scan"
-                  ? scan(rest)
-                  : sub === "guard"
-                    ? guard(rest)
-                    : {
-                        code: 2,
-                        err: [
-                          `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-                        ],
-                      };
+                : sub === "splice"
+                  ? splice(rest)
+                  : sub === "scan"
+                    ? scan(rest)
+                    : sub === "guard"
+                      ? guard(rest)
+                      : {
+                          code: 2,
+                          err: [
+                            `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                          ],
+                        };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
