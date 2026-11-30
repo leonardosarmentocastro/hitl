@@ -10,3 +10,4 @@ backend_create() { node "$HERE/gitlab.mjs" create "$@"; }
 backend_edit() { node "$HERE/gitlab.mjs" edit "$@"; }
 backend_comment() { node "$HERE/gitlab.mjs" comment "$@"; }
 backend_retarget() { node "$HERE/gitlab.mjs" retarget "$@"; }
+backend_blob_url() { node "$HERE/gitlab.mjs" blob-url "$@"; }

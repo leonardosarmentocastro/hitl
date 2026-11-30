@@ -80,3 +80,11 @@ backend_retarget() {
   gh_or_2 pr edit "$1" --base "$2" >/dev/null
   gh_or_2 pr view "$1" --json "$RECORD_FIELDS" --jq "$RECORD_JQ"
 }
+
+# The raw link prefix of a file at a commit. `url=$(...)` on its own line, so a failing gh exits
+# the shim with its code instead of being swallowed inside printf's arguments.
+backend_blob_url() {
+  local url
+  url=$(gh_or_2 repo view --json url --jq .url)
+  printf '%s/raw/%s/\n' "$url" "$1"
+}

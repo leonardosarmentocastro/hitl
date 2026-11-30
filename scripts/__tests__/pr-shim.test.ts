@@ -301,6 +301,30 @@ describe.each([
       expect(r.calls[0]).toBe(`pr comment 12 --body-file ${body}`);
     });
   });
+
+  describe("pr.sh blob-url", () => {
+    const SHA = "0123456789abcdef0123456789abcdef01234567";
+    it("blob-url prints the raw link prefix at the commit", () => {
+      const r = shim(["blob-url", SHA]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe(`https://github.com/o/r/raw/${SHA}/\n`);
+      expect(r.calls).toEqual(["repo view --json url --jq .url"]);
+    });
+    it("blob-url exits 1 without a full sha, calling nothing, and 2 when gh fails", () => {
+      for (const args of [
+        ["blob-url"],
+        ["blob-url", "abc1234"],
+        ["blob-url", SHA.toUpperCase()],
+        ["blob-url", SHA, "x"],
+      ]) {
+        const r = shim(args);
+        expect(r.status, args.join(" ")).toBe(1);
+        expect(r.calls).toHaveLength(0);
+      }
+      expect(shim(["blob-url", SHA], "fail").status).toBe(2);
+      expect(shim(["nope"]).stderr).toContain("pr.sh blob-url <sha>");
+    });
+  });
 });
 
 describe("the plugin shim outside a repository", () => {

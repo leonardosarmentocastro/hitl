@@ -175,3 +175,15 @@ describe("the plugin shim picks the backend from the origin remote", () => {
     expect(r.gh).toHaveLength(0);
   });
 });
+
+describe("pr.sh blob-url through the dispatcher", () => {
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  it("blob-url goes to the backend of the origin remote", () => {
+    expect(run(repoWithOrigin("git@github.com:o/r.git"), ["blob-url", SHA], {}).stdout).toBe(
+      `https://github.com/o/r/raw/${SHA}/\n`,
+    );
+    expect(run(repoWithOrigin("git@gitlab.com:g/r.git"), ["blob-url", SHA], {}).stdout).toBe(
+      `https://gitlab.com/g/r/-/raw/${SHA}/\n`,
+    );
+  });
+});
