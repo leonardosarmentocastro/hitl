@@ -1,6 +1,14 @@
 // scripts/__tests__/evidence-guard.test.ts
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -364,6 +372,16 @@ describe("guard snapshot and verify", () => {
     expect(v.stdout).toBe("");
     expect(v.stderr.trim().split("\n")).toHaveLength(1);
     expect(v.stderr).toContain(line);
+  });
+
+  it("verify notices a settings link that points nowhere", () => {
+    const dir = tree(),
+      { out } = snapshot(dir);
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    symlinkSync("/nowhere/settings.json", join(dir, ".claude/settings.local.json"));
+    const v = verify(dir, out);
+    expect(v.status).toBe(2);
+    expect(v.stderr).toContain("evidence: .claude/settings.local.json: changed");
   });
 
   it("reports every violation of one run", () => {

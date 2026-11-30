@@ -106,9 +106,41 @@ it("writes a hostile value as inert text in one cell", () => {
     P,
   ).stdout;
   expect(out).toContain(
-    "| l | 24px | a\\|b &lt;details> \\[x\\](http://e) !\\[\\](http://e) next | ✗ |",
+    "| l | 24px | a\\|b &lt;details> \\[x\\](http&#58;//e) !\\[\\](http&#58;//e) next | ✗ |",
   );
   expect(out).toContain(`[![x\\|y](${F}a%20b%231.png)](${F}a%20b%231.png)`);
+});
+
+it("never lets a bare address in a value turn into a link", () => {
+  const out = render(
+    res([
+      {
+        id: "O1",
+        heading: "h",
+        artefacts: [],
+        rows: [row("l", "fail", { measured: "https://e.test/x www.e.test a@e.test" })],
+      },
+    ]),
+    "--link-prefix",
+    P,
+  ).stdout;
+  expect(out).toContain("| l | 24px | https&#58;//e.test/x www&#46;e.test a&#64;e.test | ✗ |");
+});
+
+it("encodes the brackets of an artefact path, so the link holds", () => {
+  const out = render(
+    res([
+      {
+        id: "O1",
+        heading: "h",
+        artefacts: [{ path: "run (1).txt", caption: "Run" }],
+        rows: [row("l")],
+      },
+    ]),
+    "--link-prefix",
+    P,
+  ).stdout;
+  expect(out).toContain(`- [Run](${F}run%20%281%29.txt)`);
 });
 
 it("shows an obligation the orchestrator recorded without rows", () => {

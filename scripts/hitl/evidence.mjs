@@ -889,13 +889,24 @@ function escapeCell(text) {
   return String(text)
     .replace(/[\\|[\]]/g, (c) => `\\${c}`)
     .replace(/</g, "&lt;")
+    .replace(/:/g, "&#58;") // a bare scheme (https://, mailto:) is not autolinked
+    .replace(/@/g, "&#64;") // nor an address
+    .replace(/(www)\./gi, "$1&#46;") // nor a www. name
     .replace(/\r\n|\r|\n/g, " ");
 }
 
 /** The link to `path`, a file of the results' evidence folder, at the commit `prefix` names. */
 function artefactUrl(prefix, results, path) {
   const folder = `${EVIDENCE_ROOT}/${results.feature}/slice-${results.slice}/`;
-  return `${prefix}${folder}${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `${prefix}${folder}${path
+    .split("/")
+    .map((p) =>
+      encodeURIComponent(p).replace(
+        /[()]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
+    .join("/")}`;
 }
 
 /** Whether a text would open or close the evidence block, or start a heading, in a PR body. */
@@ -1393,8 +1404,13 @@ function restoreTouches(paths, folder) {
 
 /** The content hash of a file, or null when there is none. */
 function hashOf(path) {
-  if (!existsSync(path)) return null;
-  const st = lstatSync(path);
+  let st;
+  try {
+    st = lstatSync(path); // not existsSync: it follows a link, so a dangling one would read as absent
+  } catch (e) {
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") return null;
+    throw e;
+  }
   if (st.isSymbolicLink()) return `link:${readlinkSync(path)}`;
   return git(["hash-object", "--", path]);
 }
