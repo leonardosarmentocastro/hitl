@@ -12,7 +12,7 @@ Spec(s): docs/superpowers/specs/2026-11-30-proof-obligations-design.md
 | 1 | docs/superpowers/plans/2026-11-30-proof-obligations-slice-1-declare.md | feat/proof-obligations-slice-1-declare | feat/proof-obligations | open #86 | A spec declares proof obligations and the spec gate checks them. |
 | 2 | docs/superpowers/plans/2026-11-30-proof-obligations-slice-2-assign.md | feat/proof-obligations-slice-2-assign | feat/proof-obligations-slice-1-declare | open #87 | Every proof obligation is assigned to exactly one slice plan, checked at the plan gate. |
 | 3 | docs/superpowers/plans/2026-11-30-proof-obligations-slice-3-prove.md | feat/proof-obligations-slice-3-prove | feat/proof-obligations-slice-2-assign | open #88 | A slice PR shows evidence measured by an independent agent. |
-| 4 | docs/superpowers/plans/2026-11-30-proof-obligations-slice-4-keep-current.md | feat/proof-obligations-slice-4-keep-current | feat/proof-obligations-slice-3-prove | todo | Evidence stays current after fix-ups and is summarised in the umbrella PR. |
+| 4 | docs/superpowers/plans/2026-11-30-proof-obligations-slice-4-keep-current.md | feat/proof-obligations-slice-4-keep-current | feat/proof-obligations-slice-3-prove | open #89 | Evidence stays current after fix-ups and is summarised in the umbrella PR. |
 
 ## Umbrella PR body
 
