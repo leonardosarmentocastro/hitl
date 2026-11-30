@@ -1,5 +1,7 @@
 # `/hitl:merge-stack`: merge a hitl stack on GitLab, bottom up
 
+**Review mode:** elaborate
+
 ## Why
 
 GitLab cannot merge a stack of MRs in one click the way GitHub can. After a hitl feature is
