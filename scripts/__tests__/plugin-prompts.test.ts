@@ -250,6 +250,11 @@ describe("the plugin's no-install prompts", () => {
       expect(f).toContain("not measured again");
       expect(i(`${shim} blob-url`)).toBeGreaterThan(-1);
       expect(f).not.toContain("The PR body is not rewritten.");
+      expect(f).toContain('`git merge-base "<parent>" "<previous tip>"`');
+      expect(f).toContain("STOP slice <N>: evidence commit $c above the previous tip");
+      expect(f).not.toContain("it records the `docs(evidence): slice <N>` commit of an earlier");
+      expect(f).toContain('[ -f "<S>/published/results.json" ]');
+      expect(f).not.toContain("You are\nnot on `<B>`");
     }
   });
 

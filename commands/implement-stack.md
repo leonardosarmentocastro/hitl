@@ -659,13 +659,24 @@ step 2 uses too. When the slice's plan proves at least one obligation:
   objective is the copy the tools check above kept at the start of this fix-up run. The
   objective's text is held to the slice's tip before the fix-up, not to its parent: a parent
   that gained plans or a spec since would stop a slice not yet rebased on it, falsely.
-  `<P>` stays the commit of the slice's parent, `git rev-parse "<parent>"` with the parent of
-  its stack-table row, so ev4's "before" checkout is still the parent's.
-  § 1's loop that accepts the slice's earlier evidence commits runs too, with `<previous tip>`
-  in place of `<P>` (`git log --format=%H "<previous tip>..HEAD" -- docs/superpowers/evidence/`):
-  it records the `docs(evidence): slice <N>` commit of an earlier fix-up run that stopped
-  before its push, which 2a's first call would otherwise stop on. Commits already on the host
-  are below `<previous tip>` and need no record.
+  `<P>` is the commit the slice actually sits on,
+  `git merge-base "<parent>" "<previous tip>"` with the parent of its stack-table row, so
+  ev4's "before" checkout is the parent the slice was built on: an earlier section of this
+  run may already have moved the parent past it, and the restack comes only after the
+  sections. When the parent was not fixed up, this is the parent's tip.
+  § 1's loop that accepts a resumed slice's evidence commits does not run here: any commit
+  above `<previous tip>` that touches the evidence folder is a **STOP** naming every one of
+  them, and the human decides. Such a commit can only come from a run that stopped before its
+  push, and an agent of that run could have written one with the right subject, so only the
+  human can tell it from the orchestrator's. Commits already on the host are below
+  `<previous tip>` and need no record.
+
+  ```bash
+  found=
+  for c in $(git log --format=%H "<previous tip>..HEAD" -- docs/superpowers/evidence/); do
+    echo "STOP slice <N>: evidence commit $c above the previous tip — $(git log -1 --format=%s "$c")"; found=1
+  done; [ -z "$found" ]
+  ```
 - Then run **ev2** (§ 1): it moves the slice's evidence folder out of the tree to
   `<S>/published/` and keeps `<S>/previous-results.json` — nothing is committed; the folder's
   files show as deleted in the working tree. The folder stays out for the implementer and for
@@ -698,8 +709,8 @@ For each `### Slice <N>` section under `## Fix-up`, in order:
    ```
 
    Exit 2 from the first is a **STOP** that prints the script's lines: a commit of the
-   fix-up's agents touched the evidence folder (nothing of this section is recorded yet but
-   what the loop accepted at its start, so any other such commit is one of theirs). The second runs for every slice too, whether or not its
+   fix-up's agents touched the evidence folder (nothing of this section is recorded yet, so
+   any such commit is one of theirs). The second runs for every slice too, whether or not its
    plan proves an obligation — a slice that proves `none` could otherwise loosen what a later
    slice is measured against — and its exit 2 is a **STOP** too.
 
@@ -736,7 +747,8 @@ For each `### Slice <N>` section under `## Fix-up`, in order:
 
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" view <number>    # write its `body` field to <S>/body.md
-   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<S>/published/results.json" --link-prefix x/ --needs-you > "<S>/old-needs.md"
+   : > "<S>/old-needs.md"
+   [ -f "<S>/published/results.json" ] && node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<S>/published/results.json" --link-prefix x/ --needs-you > "<S>/old-needs.md"
    node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" splice --body "<S>/body.md" --block "<S>/evidence.md" --needs-you "<S>/needs-you.md" --old-needs-you "<S>/old-needs.md" > "<S>/new-body.md"
    "${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" edit <number> --body-file "<S>/new-body.md"
    ```
@@ -759,8 +771,8 @@ Fix-up section by the handover agent, never recomputed here. Before ANY force-pu
 and ask the human, naming the branch and what will be overwritten.
 
 **Re-link a restacked slice**, after `<B>` has been force-pushed with the human's yes. A
-restacked slice is not measured again: its body is linked to its new evidence commit. You are
-not on `<B>`, so its results are read from the branch, never from the working tree; `<N>` is
+restacked slice is not measured again: its body is linked to its new evidence commit. Its
+results are read from the branch, never from the working tree; `<N>` is
 `<B>`'s slice number and `<number>` its PR's. A `git show` that fails means `<B>` has no
 evidence — nothing to re-link. Otherwise `<sha>` is the last commit of `<B>` that touches its
 evidence folder, and every link is built from the file's own `feature` and `slice`, not from
