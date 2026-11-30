@@ -626,8 +626,8 @@ repo-specific reviewer context comes from the project memory (its `review-contex
   security follow-up did not run for this slice."; an allowed plan edit the implementer made;
   an evidence line — a failing or unmeasured row with its reason, a run that produced nothing
   usable, a repair that broke the gates. Evidence lines come after the other lines.
-  In a fix-up, the same lines open the comment the fix-up posts, and the fix-up replaces, in
-  the PR body, only the text between the evidence markers and the evidence lines of
+  In a fix-up, the same lines open the comment the fix-up posts, and a fix-up that measured
+  the evidence again replaces, in the PR body, only the text between the evidence markers and the evidence lines of
   `## Needs you` — removing the section when no line is left, creating it after `## Why` when
   evidence needs one.
 - A slice PR ends with one `<details>` block whose summary is exactly

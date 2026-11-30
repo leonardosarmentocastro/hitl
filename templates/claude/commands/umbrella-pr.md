@@ -90,23 +90,24 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
      as it is: the results left the branches with the documents.
    - `<feature>` is the handover document's basename without `.md`. In a temporary directory
      `<tmp>`, for each stack-table row that has a PR in the step 2 list, read its
-     `results.json`: a `merged` PR's from the feature branch, any other state's from the
-     slice's own branch.
+     `results.json`: a `merged` PR's from the feature branch, an open one's from the slice's
+     own branch. Skip a row whose PR is `closed` (declined, not merged): its results prove
+     nothing the feature will carry, so they are never counted under "Proved in".
 <!-- hitl:mode installed -->
      ```bash
      git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"   # a merged PR
-     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # any other state
+     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # an open PR
      ```
 <!-- hitl:mode no-install -->
      ```bash
      git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"   # a merged PR
-     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # any other state
+     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # an open PR
      ```
 <!-- hitl:mode end -->
      A `git show` that fails means that slice has none: delete its empty file and go on.
    - No file at all → leave the evidence section exactly as it is; do not call the script.
      Otherwise build the block, with one `--results` per file and one `--pr <N>=<ref>` per row
-     with a PR (`<ref>` from its record):
+     with a PR that is not `closed` (`<ref>` from its record):
 <!-- hitl:mode installed -->
      ```bash
      node scripts/hitl/evidence.mjs summary --results "<tmp>/slice-<N>.json" --pr <N>=<ref> > "<tmp>/block.md"

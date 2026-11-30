@@ -661,6 +661,11 @@ step 2 uses too. When the slice's plan proves at least one obligation:
   that gained plans or a spec since would stop a slice not yet rebased on it, falsely.
   `<P>` stays the commit of the slice's parent, `git rev-parse "<parent>"` with the parent of
   its stack-table row, so ev4's "before" checkout is still the parent's.
+  § 1's loop that accepts the slice's earlier evidence commits runs too, with `<previous tip>`
+  in place of `<P>` (`git log --format=%H "<previous tip>..HEAD" -- docs/superpowers/evidence/`):
+  it records the `docs(evidence): slice <N>` commit of an earlier fix-up run that stopped
+  before its push, which 2a's first call would otherwise stop on. Commits already on the host
+  are below `<previous tip>` and need no record.
 - Then run **ev2** (§ 1): it moves the slice's evidence folder out of the tree to
   `<S>/published/` and keeps `<S>/previous-results.json` — nothing is committed; the folder's
   files show as deleted in the working tree. The folder stays out for the implementer and for
@@ -693,8 +698,8 @@ For each `### Slice <N>` section under `## Fix-up`, in order:
    ```
 
    Exit 2 from the first is a **STOP** that prints the script's lines: a commit of the
-   fix-up's agents touched the evidence folder (nothing of this section is recorded yet, so
-   any such commit is one of theirs). The second runs for every slice too, whether or not its
+   fix-up's agents touched the evidence folder (nothing of this section is recorded yet but
+   what the loop accepted at its start, so any other such commit is one of theirs). The second runs for every slice too, whether or not its
    plan proves an obligation — a slice that proves `none` could otherwise loosen what a later
    slice is measured against — and its exit 2 is a **STOP** too.
 
