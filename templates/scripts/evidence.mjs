@@ -3,7 +3,8 @@
 //
 // Subcommands:
 //   list [--kinds-file <path> | --kinds-dir <dir>] <spec>...
-//     Print `none` when every spec is in the "none" form.
+//     Print one line per obligation, `O<N>\t<kind or ->\t<heading>`, specs in argument order and
+//     obligations in document order; `none` when every spec is in the "none" form.
 //
 // Grammar. Every line loses a trailing `\r` and trailing spaces before it is matched. Lines
 // inside a fenced block (a line starting with three backticks or `~~~`, to the next such line)
@@ -11,6 +12,13 @@
 //   section — a line `## Proof obligations` up to the next line starting `## `.
 //   "none" form — the section's first non-blank line starts with `None beyond the tests.`
 //     (end of line or a space after it) and some non-blank text follows it.
+//   obligation — `### O<N> — <claim heading text>` (an em dash with a space each side, <N> a
+//     positive integer without leading zeros). Every `### ` line of the section must be one;
+//     `#### ` and deeper, prose and anything before the first obligation are ignored.
+//   parts — bullets `- **<Part>:** <text>`, continuation lines indented two spaces. An
+//     obligation's parts: Kind, Claim, Reference, Method, Pass rule, Artefact, Tools; it needs
+//     Claim, Reference, Method, Pass rule and Artefact. A part with empty text is missing.
+//   ids — unique across every spec given.
 //
 // Exit 0: the result on stdout, nothing on stderr. Exit 2: one line per reason on stderr,
 // nothing on stdout; every reason found in the run is printed.
@@ -20,12 +28,22 @@
 //   evidence: <spec>: more than one '## Proof obligations' section
 //   evidence: <spec>: '## Proof obligations' holds no obligation — list them or write 'None beyond the tests.' with one sentence saying why
 //   evidence: <spec>: 'None beyond the tests.' needs one sentence saying why
+//   evidence: <spec>: 'None beyond the tests.' and an obligation in one section
+//   evidence: <spec>: heading '<the line>' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros
+//   evidence: O<N>: declared more than once (<spec>, <spec>)
+//   evidence: O<N>: missing part '<Part>'
+//   evidence: O<N>: unknown part '<name>'
+//   evidence: O<N>: part '<Part>' written twice
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
 import { existsSync, readFileSync } from "node:fs";
 
 const SECTION = "## Proof obligations";
 const NONE = "None beyond the tests.";
+const HEADING = /^### O([1-9][0-9]*) — (\S.*)$/;
+const BULLET = /^- \*\*([^*]+):\*\*(?: (.*))?$/;
+const OBLIGATION_PARTS = ["Kind", "Claim", "Reference", "Method", "Pass rule", "Artefact", "Tools"];
+const REQUIRED = ["Claim", "Reference", "Method", "Pass rule", "Artefact"];
 const LIST_USAGE =
   "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
 
@@ -87,20 +105,92 @@ function parseSpec(path) {
     return result;
   }
   const body = sections[0].body;
+  const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
   const first = body.findIndex((l) => l.trim() !== "");
   const firstLine = first === -1 ? "" : body[first];
   if (firstLine === NONE || firstLine.startsWith(`${NONE} `)) {
     const reason =
       firstLine.slice(NONE.length).trim() !== "" ||
       body.slice(first + 1).some((l) => l.trim() !== "");
-    if (!reason) result.errors.push(`evidence: ${path}: '${NONE}' needs one sentence saying why`);
+    if (headings.length > 0)
+      result.errors.push(`evidence: ${path}: '${NONE}' and an obligation in one section`);
+    else if (!reason)
+      result.errors.push(`evidence: ${path}: '${NONE}' needs one sentence saying why`);
     else result.none = true;
     return result;
   }
-  result.errors.push(
-    `evidence: ${path}: '${SECTION}' holds no obligation — list them or write '${NONE}' with one sentence saying why`,
-  );
+  if (headings.length === 0) {
+    result.errors.push(
+      `evidence: ${path}: '${SECTION}' holds no obligation — list them or write '${NONE}' with one sentence saying why`,
+    );
+    return result;
+  }
+  headings.forEach(([line, at], k) => {
+    const m = line.match(HEADING);
+    if (!m) {
+      result.errors.push(
+        `evidence: ${path}: heading '${line}' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros`,
+      );
+      return;
+    }
+    const id = `O${m[1]}`;
+    const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
+    const { parts, unknown, twice } = parseBullets(body.slice(at + 1, end), OBLIGATION_PARTS);
+    for (const name of unknown) result.errors.push(`evidence: ${id}: unknown part '${name}'`);
+    for (const name of twice) result.errors.push(`evidence: ${id}: part '${name}' written twice`);
+    result.obligations.push({ id, spec: path, heading: m[2], parts });
+  });
   return result;
+}
+
+/**
+ * The `- **<Part>:** <text>` bullets of `body`, continuation lines (indented two spaces) joined
+ * with single spaces. Other lines end a bullet and are ignored. A name outside `known` is
+ * listed in `unknown`; a name written a second time in `twice` (the first value is kept).
+ */
+function parseBullets(body, known) {
+  const parts = {};
+  const unknown = [];
+  const twice = [];
+  let current = null;
+  for (const line of body) {
+    const m = line.match(BULLET);
+    if (m) {
+      current = null;
+      const name = m[1];
+      if (!known.includes(name)) unknown.push(name);
+      else if (name in parts) twice.push(name);
+      else {
+        current = name;
+        parts[name] = (m[2] ?? "").trim();
+      }
+      continue;
+    }
+    if (current !== null && line.startsWith("  ") && line.trim() !== "") {
+      parts[current] = `${parts[current]} ${line.trim()}`.trim();
+      continue;
+    }
+    current = null;
+  }
+  return { parts, unknown, twice };
+}
+
+/** `parseSpec` on every path, then the check that no id is declared twice. */
+function readSpecs(paths) {
+  const specs = paths.map(parseSpec);
+  const errors = specs.flatMap((s) => s.errors);
+  const where = new Map();
+  for (const s of specs)
+    for (const o of s.obligations) where.set(o.id, [...(where.get(o.id) ?? []), s.path]);
+  for (const [id, files] of where)
+    if (files.length > 1)
+      errors.push(`evidence: ${id}: declared more than once (${files.join(", ")})`);
+  return { specs, ids: [...where.keys()], errors };
+}
+
+/** One line per part the obligation needs and does not have, in the order of REQUIRED. */
+function missingParts(id, parts) {
+  return REQUIRED.filter((p) => !parts[p]).map((p) => `evidence: ${id}: missing part '${p}'`);
 }
 
 /**
@@ -144,10 +234,15 @@ function list(argv) {
     throw e;
   }
   if (args.positional.length === 0) return { code: 2, err: [LIST_USAGE] };
-  const specs = args.positional.map(parseSpec);
-  const errors = specs.flatMap((s) => s.errors);
+  const { specs, ids, errors } = readSpecs(args.positional);
+  const obligations = specs.flatMap((s) => s.obligations);
+  for (const o of obligations) errors.push(...missingParts(o.id, o.parts));
   if (errors.length > 0) return { code: 2, err: errors };
-  return { code: 0, out: "none\n" };
+  if (ids.length === 0) return { code: 0, out: "none\n" };
+  return {
+    code: 0,
+    out: obligations.map((o) => `${o.id}\t${o.parts.Kind || "-"}\t${o.heading}\n`).join(""),
+  };
 }
 
 function main(argv) {

@@ -123,3 +123,88 @@ describe("evidence list — the section", () => {
     );
   });
 });
+
+const ob = (id: string, title: string, parts: Record<string, string>) =>
+  `### ${id} — ${title}\n\n${Object.entries(parts)
+    .map(([k, v]) => `- **${k}:** ${v}`)
+    .join("\n")}\n`;
+const FULL = { Claim: "c", Reference: "r", Method: "m", "Pass rule": "p", Artefact: "a" };
+const section = (...obs: string[]) => `## Proof obligations\n\n${obs.join("\n")}`;
+
+describe("evidence list — obligations", () => {
+  it("prints one line per obligation, a dash for no kind", () => {
+    const p = spec(
+      section(
+        ob("O1", "The list filters by tag", FULL),
+        ob("O2", "Export runs — end to end", { ...FULL, Tools: "command: node" }),
+      ) + "\n## Later\n\nx",
+    );
+    expectOk(list(p), "O1\t-\tThe list filters by tag\nO2\t-\tExport runs — end to end\n");
+  });
+
+  it("joins continuation lines and ignores prose between bullets", () => {
+    const p = spec(
+      "## Proof obligations\n\n### O1 — T\n\nA note.\n\n- **Claim:** first\n  second\n- **Reference:** r\n- **Method:** m\n- **Pass rule:** p\n- **Artefact:** a\n\n#### Detail\n",
+    );
+    expectOk(list(p), "O1\t-\tT\n");
+  });
+
+  it("refuses each missing part by name, in order", () => {
+    const p = spec(section(ob("O3", "T", { Claim: "c", Method: "m", Artefact: " " })));
+    expectRefused(
+      list(p),
+      "evidence: O3: missing part 'Reference'",
+      "evidence: O3: missing part 'Pass rule'",
+      "evidence: O3: missing part 'Artefact'",
+    );
+  });
+
+  it("refuses an unknown part and a part written twice", () => {
+    const p = spec(section(ob("O1", "T", { ...FULL, Passrule: "x" }) + "- **Claim:** again\n"));
+    expectRefused(
+      list(p),
+      "evidence: O1: unknown part 'Passrule'",
+      "evidence: O1: part 'Claim' written twice",
+    );
+  });
+
+  it("refuses a heading out of form", () => {
+    for (const h of ["### O01 — T", "### O0 — T", "### O1 - T", "### O1 —", "### Notes"]) {
+      const p = spec(`## Proof obligations\n\n${h}\n\n- **Claim:** c`);
+      expectRefused(
+        list(p),
+        `evidence: ${p}: heading '${h}' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros`,
+      );
+    }
+  });
+
+  it("refuses an id declared in two specs", () => {
+    const a = spec(section(ob("O1", "A", FULL)));
+    const b = spec(section(ob("O1", "B", FULL), ob("O2", "C", FULL)));
+    expectRefused(list(a, b), `evidence: O1: declared more than once (${a}, ${b})`);
+    expectOk(list(a, spec(section(ob("O2", "C", FULL))), spec(NONE)), "O1\t-\tA\nO2\t-\tC\n");
+  });
+
+  it("ignores headings inside a fence", () => {
+    const fence = "```\n### O9 — quoted\n\n- **Claim:** quoted\n## Evidence\n```\n";
+    const p = spec(
+      `## Design\n\n${fence}\n${section(ob("O1", "T", FULL), fence, ob("O2", "U", FULL))}`,
+    );
+    expectOk(list(p), "O1\t-\tT\nO2\t-\tU\n");
+    expectOk(list(spec(`## Design\n\n${fence}\n${NONE}`)), "none\n");
+  });
+
+  it("refuses the none form beside an obligation", () => {
+    const p = spec(`${NONE}\n\n${ob("O1", "T", FULL)}`);
+    expectRefused(
+      list(p),
+      `evidence: ${p}: 'None beyond the tests.' and an obligation in one section`,
+    );
+  });
+
+  it("reads a CRLF obligation", () => {
+    const p = spec(section(ob("O1", "T", FULL)));
+    writeFileSync(p, readFileSync(p, "utf8").replace(/\n/g, "\r\n"));
+    expectOk(list(p), "O1\t-\tT\n");
+  });
+});
