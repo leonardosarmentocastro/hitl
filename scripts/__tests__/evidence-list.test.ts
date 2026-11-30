@@ -303,3 +303,17 @@ describe("evidence list — kinds", () => {
     );
   });
 });
+
+describe("evidence list — the fixtures", () => {
+  it("the spec fixture declares one sound and one unsound obligation; the mode fixtures say none", () => {
+    const f = (n: string) => join(process.cwd(), "templates/claude/fixtures", n);
+    expectOk(
+      list(f("spec-fixture-design.md")),
+      "O1\t-\tFiltering by a tag shows only rows carrying it\nO2\t-\tThe tag input feels fast\n",
+    );
+    expectOk(
+      list(f("spec-fixture-elaborate-design.md"), f("spec-fixture-complete-design.md")),
+      "none\n",
+    );
+  });
+});

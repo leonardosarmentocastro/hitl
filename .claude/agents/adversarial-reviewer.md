@@ -84,6 +84,21 @@ Each finding is a scenario; the type names what the scenario shows.
 - **DEFERRED** — not applicable to a spec review; do not use. At a slice, see § Reviewing a
   slice.
 
+### Proof obligations
+
+At a spec, its `## Proof obligations` section lists what an agent must show in the PR, or says
+`None beyond the tests.` and why. The kinds this repository defines are
+the `### <kind-name>` blocks under `## Evidence kinds` of the root `AGENTS.md`.
+Report the same three, each as a scenario:
+
+- **MISSING** — no `## Proof obligations` section, or an empty one; an obligation without one
+  of its parts once its kind is applied; a kind the repository does not define — the scenario
+  is the agent that must measure it and has nothing to follow.
+- **UNCLEAR** — for every obligation, the step of the method where an agent with only the
+  spec must ask: one it could not carry out without asking.
+- **UNPROVEN** — for every obligation, the implementation that makes every row pass while
+  the claim is false: a pass rule that would pass without the claim being true.
+
 ## Reviewing a slice
 
 This section applies when your brief says "of the slice on branch". You are then reviewing

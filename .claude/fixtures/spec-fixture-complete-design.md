@@ -27,6 +27,10 @@ accountant, a flatmate splitting a bill — by sending them a link.
 - Comments or annotations on a shared receipt.
 - Revoking a link once it has been sent.
 
+## Proof obligations
+
+None beyond the tests. The receipt page is covered by the test each slice names.
+
 ## Delivery slices
 
 1. **Share link.** The button, the link and the receipt page, with a test that opens the

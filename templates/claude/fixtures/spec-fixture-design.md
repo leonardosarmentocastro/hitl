@@ -23,6 +23,28 @@ Let a person attach free-text tags to an expense and filter a month's list by ta
 2. Filtering by a tag shows only rows carrying it.
 3. The tag input feels fast.
 
+## Proof obligations
+
+### O1 — Filtering by a tag shows only rows carrying it
+
+- **Claim:** with the `tag` query parameter, the month list returns exactly the expenses
+  carrying that tag.
+- **Reference:** a seeded month of five expenses, two of them tagged `travel`.
+- **Method:** seed the month, request the month list with `tag=travel`, and list the ids it
+  returns.
+- **Pass rule:** a row passes when the returned ids equal the two seeded ids, no more and no
+  fewer.
+- **Artefact:** the request, the returned ids and the expected ids, as a table.
+- **Tools:** command: node
+
+### O2 — The tag input feels fast
+
+- **Claim:** typing in the tag input never lags.
+- **Reference:** the current form.
+- **Method:** open the expense form and type a tag.
+- **Pass rule:** a row passes when the form renders.
+- **Artefact:** a screenshot of the form.
+
 ## Delivery slices
 
 1. **Schema.** Migration adding the `tags` column; no consumer yet.

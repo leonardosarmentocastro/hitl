@@ -52,3 +52,52 @@ describe("the doctrine", () => {
     );
   });
 });
+
+describe("the spec gate", () => {
+  const specCmd: [string, string][] = [
+    ["installed", installed.get(".claude/commands/review-spec.md")!.content],
+    ["plugin", plugin.get("commands/review-spec.md")!.content],
+  ];
+
+  it("/review-spec runs the script with this mode's kinds source", () => {
+    expect(specCmd[0][1]).toContain("node scripts/hitl/evidence.mjs list --kinds-file AGENTS.md");
+    expect(specCmd[1][1]).toContain(
+      'node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>"',
+    );
+  });
+
+  for (const [form, text] of specCmd)
+    it(`(${form}) a refusal is a MISSING row that cannot be declined`, () => {
+      const t = flat(text);
+      for (const s of [
+        "### Proof obligations",
+        "Run it again at the start of every round, before the reviewer is spawned.",
+        "A refusal does not stop the review.",
+        "one row per refusal line, 🔴 MISSING",
+        "Its verdict is APPLY or YOUR CALL, never a DECLINE.",
+        "fix the obligation now, or replace the section with `None beyond the tests.` and one sentence saying why",
+        "Commit only when the script exits 0.",
+      ])
+        expect(t).toContain(s);
+      expect(t.indexOf("### Proof obligations")).toBeLessThan(
+        t.indexOf("## 1. Run the reviewer (cold)"),
+      );
+    });
+
+  for (const a of ["spec-reviewer", "adversarial-reviewer"])
+    for (const [form, text] of [
+      ["installed", installed.get(`.claude/agents/${a}.md`)!.content],
+      ["plugin", plugin.get(`agents/${a}.md`)!.content],
+    ])
+      it(`(${form}) ${a} checks the proof obligations`, () => {
+        const t = flat(text);
+        for (const s of [
+          "### Proof obligations",
+          "no `## Proof obligations` section, or an empty one",
+          "a kind the repository does not define",
+          "could not carry out without asking",
+          "a pass rule that would pass without the claim being true",
+        ])
+          expect(t).toContain(s);
+      });
+});

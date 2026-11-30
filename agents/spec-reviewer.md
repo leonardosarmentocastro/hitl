@@ -74,6 +74,21 @@ incomplete. Keep those checks few and targeted, and cite what you checked.
   capability, not file count; never recommend splitting for width.
 - **DEFERRED** — not applicable to a spec review; do not use.
 
+### Proof obligations
+
+The spec's `## Proof obligations` section lists what an agent must show in the PR, or says
+`None beyond the tests.` and why. The kinds this repository defines are
+the `(evidence-kind)` facts of the hitl context block's Project memory section.
+Report:
+
+- **MISSING** — no `## Proof obligations` section, or an empty one; an obligation without one
+  of its parts (Claim, Reference, Method, Pass rule, Artefact) once its kind is applied; a
+  kind the repository does not define; a `None beyond the tests.` whose reason contradicts
+  something the spec asks a human to look at.
+- **UNCLEAR** — an obligation an agent outside the design conversation could not carry out
+  without asking.
+- **UNPROVEN** — a pass rule that would pass without the claim being true.
+
 <!-- hitl:knob severities -->
 Severity: 🔴 blocker (would ship a wrong design) · 🟠 major (resolve before plans) ·
 🟡 minor (polish, optional).
