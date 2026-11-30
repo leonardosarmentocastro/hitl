@@ -44,6 +44,18 @@
 //     in its first 8000 bytes) holding, as a plain substring, a value longer than eight
 //     characters of an env file (`[export ]KEY=VALUE`; quotes removed). The value is never
 //     printed. Exit 0 with no output when the folder is clean.
+//   guard objective|commits|snapshot|verify ...
+//     Checks on the git repository of the current directory. Exit 0: nothing on stdout or
+//     stderr. Exit 2: one line per violation, every violation. git is run with an argument
+//     list, never through a shell.
+//     guard objective --base <commit> --head <commit> --specs <spec>... --plans <plan>...
+//           [--kinds-file <path>]
+//       The specs' `## Proof obligations` sections, the kinds file's `## Evidence kinds`
+//       section (raw lines, found fence-aware) and every plan's `**Proves:**` lines are the
+//       same at both commits; a path absent at a commit reads as empty text.
+//     guard commits --base <commit> --head <commit> --folder <evidence folder> [--recorded <sha>]...
+//       Every commit of base..head that touches the folder is one of the recorded ids; the
+//       subject is never read.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -103,11 +115,18 @@
 //   evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...
 //   evidence: <file>: symlink
 //   evidence: <file>: holds the value of <KEY> from <env file>
+//   evidence: usage: evidence.mjs guard objective|commits|snapshot|verify ...
+//   evidence: <value>: not a commit
+//   evidence: <path>: no such file at either commit
+//   evidence: <spec>: the '## Proof obligations' section differs between the two commits
+//   evidence: <kinds file>: the '## Evidence kinds' section differs between the two commits
+//   evidence: <plan>: the '**Proves:**' line differs between the two commits
+//   evidence: <sha>: touches <folder> and is not a recorded evidence commit
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 const SECTION = "## Proof obligations";
 const NONE = "None beyond the tests.";
@@ -129,6 +148,11 @@ const TOOLS_USAGE =
 const EVIDENCE_ROOT = "docs/superpowers/evidence";
 const RENDER_USAGE =
   "evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]";
+const GUARD_USAGE = "evidence: usage: evidence.mjs guard objective|commits|snapshot|verify ...";
+const OBJECTIVE_USAGE =
+  "evidence: usage: evidence.mjs guard objective --base <commit> --head <commit> --specs <spec>... --plans <plan>... [--kinds-file <path>]";
+const COMMITS_USAGE =
+  "evidence: usage: evidence.mjs guard commits --base <commit> --head <commit> --folder <evidence folder> [--recorded <sha>]...";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const OPEN_MARK = "<!-- evidence -->";
 const CLOSE_MARK = "<!-- /evidence -->";
@@ -140,11 +164,14 @@ const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
 class UsageError extends Error {}
 
+/** A text's lines, each without its trailing whitespace. */
+function linesOf(text) {
+  return text.split("\n").map((l) => l.replace(/\s+$/, ""));
+}
+
 /** The file's lines, each without its trailing whitespace. */
 function readLines(path) {
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .map((l) => l.replace(/\s+$/, ""));
+  return linesOf(readFileSync(path, "utf8"));
 }
 
 /** The reason a file that exists cannot be read (a directory, no permission). */
@@ -617,6 +644,13 @@ function headerBlock(lines) {
   return end === -1 ? lines : lines.slice(0, end);
 }
 
+/** Every `**Proves:**` line of a plan's header block, trimmed. */
+function provesLines(lines) {
+  return headerBlock(lines)
+    .filter((l) => l.startsWith(PROVES))
+    .map((l) => l.trim());
+}
+
 /**
  * The ids the `**Proves:**` line of a plan's header block names: `[]` for `none`, `null` when
  * the header block has no readable line.
@@ -629,7 +663,7 @@ function readProves(planPath) {
   } catch (e) {
     return { ids: null, errors: [unreadable(planPath, e)] };
   }
-  const found = headerBlock(lines).filter((l) => l.startsWith(PROVES));
+  const found = provesLines(lines);
   if (found.length === 0) return { ids: null, errors: [] };
   if (found.length > 1)
     return {
@@ -1165,6 +1199,150 @@ function scan(argv) {
   return { code: 0, out: "" };
 }
 
+/** `git` with an argument list, never through a shell; its stdout, trimmed. Throws on failure. */
+function git(args, opts = {}) {
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...opts,
+  }).trim();
+}
+
+/** `git` that does not throw: `{ ok, out }`. */
+function gitTry(args) {
+  const r = spawnSync("git", args, { encoding: "utf8" });
+  return { ok: r.status === 0, out: r.stdout ?? "" };
+}
+
+/** The full id of the commit `value` names, or null. */
+function commitOf(value) {
+  const r = gitTry(["rev-parse", "--verify", "--quiet", `${value}^{commit}`]);
+  return r.ok ? r.out.trim() : null;
+}
+
+/** A path as git names it relative to the current directory, `./`-prefixed. */
+const atPath = (path) => `./${relative(process.cwd(), resolve(path))}`;
+
+/** The path's content at `commit` (`null` when the commit does not hold it). */
+function showAt(commit, path) {
+  const r = spawnSync("git", ["show", `${commit}:${atPath(path)}`], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout : null;
+}
+
+/** The raw lines of every section headed `heading` (found fence-aware, compared unblanked). */
+function rawSections(lines, heading) {
+  return sectionsOf(lines, heading).map(({ start, body }) =>
+    lines.slice(start, start + 1 + body.length),
+  );
+}
+
+/** Parse a guard check's arguments, or null on a usage error. */
+function guardArgs(argv, spec) {
+  try {
+    return readArgs(argv, spec);
+  } catch (e) {
+    if (e instanceof UsageError) return null;
+    throw e;
+  }
+}
+
+/** The objective's text — specs' sections, kinds, Proves lines — the same at two commits. */
+function guardObjective(argv) {
+  const args = guardArgs(argv, {
+    single: ["base", "head", "kinds-file"],
+    lists: ["specs", "plans"],
+    flags: [],
+  });
+  const one = (n) => args?.single[n] ?? [];
+  if (
+    args === null ||
+    args.positional.length > 0 ||
+    one("base").length !== 1 ||
+    one("head").length !== 1 ||
+    one("kinds-file").length > 1 ||
+    (args.lists.specs ?? []).length === 0 ||
+    (args.lists.plans ?? []).length === 0
+  )
+    return { code: 2, err: [OBJECTIVE_USAGE] };
+  const errors = [];
+  const base = commitOf(one("base")[0]);
+  const head = commitOf(one("head")[0]);
+  if (base === null) errors.push(`evidence: ${one("base")[0]}: not a commit`);
+  if (head === null) errors.push(`evidence: ${one("head")[0]}: not a commit`);
+  if (errors.length > 0) return { code: 2, err: errors };
+  const compare = (paths, read, what) => {
+    for (const path of paths) {
+      const before = showAt(base, path);
+      const after = showAt(head, path);
+      if (before === null && after === null) {
+        errors.push(`evidence: ${path}: no such file at either commit`);
+        continue;
+      }
+      const a = JSON.stringify(read(linesOf(before ?? "")));
+      const b = JSON.stringify(read(linesOf(after ?? "")));
+      if (a !== b) errors.push(`evidence: ${path}: ${what} differs between the two commits`);
+    }
+  };
+  compare(args.lists.specs, (l) => rawSections(l, SECTION), `the '${SECTION}' section`);
+  compare(
+    one("kinds-file"),
+    (l) => rawSections(l, KINDS_SECTION),
+    `the '${KINDS_SECTION}' section`,
+  );
+  compare(args.lists.plans, provesLines, `the '${PROVES}' line`);
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: "" };
+}
+
+/** Every commit of the range that touches the folder is one the orchestrator recorded. */
+function guardCommits(argv) {
+  const args = guardArgs(argv, {
+    single: ["base", "head", "folder", "recorded"],
+    lists: [],
+    flags: [],
+  });
+  const one = (n) => args?.single[n] ?? [];
+  if (
+    args === null ||
+    args.positional.length > 0 ||
+    one("base").length !== 1 ||
+    one("head").length !== 1 ||
+    one("folder").length !== 1
+  )
+    return { code: 2, err: [COMMITS_USAGE] };
+  const errors = [];
+  const base = commitOf(one("base")[0]);
+  const head = commitOf(one("head")[0]);
+  if (base === null) errors.push(`evidence: ${one("base")[0]}: not a commit`);
+  if (head === null) errors.push(`evidence: ${one("head")[0]}: not a commit`);
+  if (errors.length > 0) return { code: 2, err: errors };
+  const folder = one("folder")[0];
+  const recorded = new Set(one("recorded"));
+  const touched = git([
+    "--literal-pathspecs",
+    "log",
+    "--format=%H",
+    `${base}..${head}`,
+    "--",
+    folder,
+  ])
+    .split("\n")
+    .filter((c) => c !== "");
+  for (const c of touched)
+    if (!recorded.has(c))
+      errors.push(`evidence: ${c}: touches ${folder} and is not a recorded evidence commit`);
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: "" };
+}
+
+/** `guard <check> ...`: the first argument picks the check. */
+function guard(argv) {
+  const [check, ...rest] = argv;
+  if (check === "objective") return guardObjective(rest);
+  if (check === "commits") return guardCommits(rest);
+  return { code: 2, err: [GUARD_USAGE] };
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   const result =
@@ -1178,12 +1356,14 @@ function main(argv) {
             ? render(rest)
             : sub === "scan"
               ? scan(rest)
-              : {
-                  code: 2,
-                  err: [
-                    `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-                  ],
-                };
+              : sub === "guard"
+                ? guard(rest)
+                : {
+                    code: 2,
+                    err: [
+                      `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                    ],
+                  };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
