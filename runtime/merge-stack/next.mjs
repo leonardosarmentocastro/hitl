@@ -8,8 +8,9 @@
 // branch and retarget, wait for green, merge, check the feature branch's tree → the umbrella's
 // own green on the feature head → the wipe MR (`wipe.mjs`) → the umbrella and the final check
 // (`umbrella.mjs`). Every record change is saved before the next write. A merged umbrella skips
-// straight to its final check. A run that ends `done` or `failed` removes its worktree. Fixing is
-// not here: a red pipeline and a restack conflict are hand-overs.
+// straight to its final check. A run that ends `done` or `failed`, or finds the umbrella merged
+// outside the run, removes its worktree. Fixing is not here: a red pipeline and a restack
+// conflict are hand-overs.
 
 import {
   closeWorktree,
@@ -144,10 +145,15 @@ function restackHandover(res) {
  *   message: string; iid?: number; sha?: string }>}
  */
 export async function next(ctx) {
-  const { gitlab, repoRoot, umbrellaIid } = ctx;
+  const { repoRoot, umbrellaIid } = ctx;
   const dir = { path: null };
   const step = await run(ctx, dir);
-  if ((step.kind === "done" || step.kind === "failed") && dir.path) {
+  // An umbrella merged outside the run is terminal too: no re-run gets further.
+  const terminal =
+    step.kind === "done" ||
+    step.kind === "failed" ||
+    (step.kind === "handover" && step.message === mergedOutsideRun(umbrellaIid).message);
+  if (terminal && dir.path) {
     closeWorktree(repoRoot, dir.path);
   }
   return step;
@@ -331,6 +337,19 @@ async function run(ctx, opened) {
     await save();
     if (!merged.ok) return landedHandover(slice.iid, feature, head);
     previous = head;
+  }
+
+  // A failed tree check of the wipe MR holds until the operator restores the feature branch.
+  const wipeCheck = stack.wipe && record.merges.find((m) => m.iid === stack.wipe.iid);
+  if (wipeCheck && !wipeCheck.ok) {
+    const tree = treeOf(dir, `origin/${feature}`);
+    if (tree !== treeOf(dir, wipeCheck.head)) {
+      return landedHandover(stack.wipe.iid, feature, wipeCheck.head);
+    }
+    wipeCheck.tree = tree;
+    wipeCheck.ok = true;
+    wipeCheck.restored = true;
+    await save();
   }
 
   if (stack.wipe?.state === "opened") {

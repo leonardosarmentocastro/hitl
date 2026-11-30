@@ -13,6 +13,7 @@ import {
   FEATURE,
   type Heads,
   buildStack,
+  DOCS,
   buildWipe,
   moveMain,
   originHead,
@@ -309,6 +310,37 @@ describe("the umbrella", () => {
 
     expect(step.kind).toBe("handover");
     expect(step.message).toContain("!10 was merged outside this run");
+    expect(worktrees(), "the hand-over is terminal").toEqual([]);
+  });
+
+  it("an umbrella merge GitLab has not given a merge commit yet is a hand-over, not a crash", async () => {
+    setup();
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    const made: Record<string, unknown> = {};
+    gitlab.onMerge(10, () => {
+      const m = mr(10) as Record<string, unknown>;
+      for (const key of ["merge_commit_sha", "squash_commit_sha"]) {
+        made[key] = m[key];
+        delete m[key];
+      }
+    });
+
+    const step = await run();
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain("!10 is merged");
+    expect(step.message).toContain("merge commit");
+    expect(mr(10)?.state).toBe("merged");
+
+    const again = await run();
+    expect(again.kind, "the re-run waits on GitLab too").toBe("handover");
+    expect(again.message).toContain("merge commit");
+
+    Object.assign(mr(10) as Record<string, unknown>, made);
+    const done = await run();
+    expect(done.kind, done.message).toBe("done");
+    expect((await record()).umbrella.M).toBe(made.merge_commit_sha);
   });
 
   it("another commit landing on the base while the umbrella merges is explained, not failed", async () => {
@@ -515,7 +547,7 @@ describe("the umbrella after the wipe MR", () => {
     expect(tree).not.toContain("docs/superpowers/");
   });
 
-  it("a wipe that changed code outside docs is a hand-over at the gate", async () => {
+  it("a code push onto the feature branch after the wipe merged is a hand-over at the gate", async () => {
     setup({ wipe: true });
     const waiting = await untilUmbrellaWaits();
     gitlab.setPipeline(10, waiting.sha, "success");
@@ -533,5 +565,54 @@ describe("the umbrella after the wipe MR", () => {
     expect(step.message).toContain("outside docs/superpowers/");
     expect(mr(10)?.state).toBe("opened");
     expect(callsOf("merge", 10)).toEqual([]);
+  });
+
+  it("a wipe that landed leaving a docs file holds the umbrella until the branch is restored", async () => {
+    setup({ wipe: true });
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    gitlab.dropOnMerge(14, "docs");
+
+    const first = await run();
+    expect(first.kind).toBe("handover");
+    expect(first.message).toContain("!14 landed with different contents");
+    expect(mr(14)?.state).toBe("merged");
+
+    const again = await run();
+
+    expect(again.kind).toBe("handover");
+    expect(again.message).toContain("!14 landed with different contents");
+    expect(mr(10)?.state).toBe("opened");
+    expect(callsOf("merge", 10)).toEqual([]);
+
+    const deleted = Object.fromEntries(DOCS.map((d) => [d, null]));
+    commit(work, FEATURE, deleted, "restore the wipe");
+    const done = await run();
+    expect(done.kind, done.message).toBe("done");
+    const data = await record();
+    expect(data.merges.find((m: { iid: number }) => m.iid === 14)).toMatchObject({
+      ok: true,
+      restored: true,
+    });
+  });
+
+  it("a wipe that landed leaving a docs file, the run stopping before it recorded it, is a hand-over at the gate", async () => {
+    setup({ wipe: true });
+    const waiting = await untilUmbrellaWaits();
+    gitlab.setPipeline(10, waiting.sha, "success");
+    gitlab.dropOnMerge(14, "docs");
+    gitlab.onMerge(14, () => {
+      throw new Error("crash");
+    });
+    await expect(run()).rejects.toThrow("crash");
+
+    const step = await run();
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain(DOCS[0]);
+    expect(step.message).toContain("docs/superpowers/");
+    expect(mr(10)?.state).toBe("opened");
+    expect(callsOf("merge", 10)).toEqual([]);
+    expect((await record()).umbrella).toBeNull();
   });
 });

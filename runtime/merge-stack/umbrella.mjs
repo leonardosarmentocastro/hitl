@@ -115,6 +115,19 @@ async function enter(ctx, stack, record) {
     u.preWipeGreen = true;
   }
 
+  if (stack.wipe) {
+    // Whatever the wipe's own checks said, or a run that stopped before recording them: the
+    // transient docs must not reach the base.
+    const left = git(dir, ["ls-tree", "-r", "--name-only", F, "--", DOCS])
+      .stdout.split("\n")
+      .filter(Boolean);
+    if (left.length > 0) {
+      return handover(
+        `${feature} still holds ${left.join(", ")} under docs/superpowers/ after the wipe MR !${stack.wipe.iid} merged. Remove them from ${feature}, push, and re-run /hitl:merge-stack.`,
+      );
+    }
+  }
+
   u.F = F;
   u.B = forkPoint(dir, F, baseHead);
   u.seenAt = iso(now);
@@ -196,16 +209,32 @@ async function verdictOn(ctx, stack, record) {
   return ctx.verdict(iid, u.F, pushedAt);
 }
 
+/** The umbrella's merge commit, read again once if GitLab has not filled it in yet. */
+async function mergeCommitOf(ctx, iid) {
+  let mr = await ctx.gitlab.getMr(iid);
+  if (!(mr.merge_commit_sha ?? mr.squash_commit_sha)) {
+    await ctx.sleep?.(2000);
+    mr = await ctx.gitlab.getMr(iid);
+  }
+  return { mr, M: mr.merge_commit_sha ?? mr.squash_commit_sha ?? null };
+}
+
+const noMergeCommit = (iid) =>
+  handover(
+    `!${iid} is merged, but GitLab has not reported its merge commit yet, so the final check cannot run. Re-run /hitl:merge-stack in a minute.`,
+  );
+
 /** The merged umbrella: run the final check once, then report it. */
 async function finish(ctx, stack, record) {
-  const { gitlab, dir, save } = ctx;
+  const { dir, save } = ctx;
   const { iid, target: base } = stack.umbrella;
   const u = record.umbrella;
   if (!u) return mergedOutsideRun(iid);
   if (u.M == null) {
     // Merged, and this run never recorded it: by hand, or the run stopped right after merging.
-    const mr = await gitlab.getMr(iid);
-    u.M = mr.merge_commit_sha ?? mr.squash_commit_sha;
+    const { mr, M } = await mergeCommitOf(ctx, iid);
+    if (!M) return noMergeCommit(iid);
+    u.M = M;
     u.mergedOutside = true;
     if (mr.sha && mr.sha !== u.F) {
       ensureCommit(dir, mr.sha, `refs/merge-requests/${iid}/head`);
@@ -287,8 +316,9 @@ export async function umbrellaStep(ctx, stack, record) {
     { iid, sha: u.F },
   );
   if (merged.kind === "refused") return handover(merged.message);
-  const mr = await ctx.gitlab.getMr(iid);
-  u.M = mr.merge_commit_sha ?? mr.squash_commit_sha;
+  const { M } = await mergeCommitOf(ctx, iid);
+  if (!M) return noMergeCommit(iid);
+  u.M = M;
   await ctx.save();
   return finish(ctx, stack, record);
 }
