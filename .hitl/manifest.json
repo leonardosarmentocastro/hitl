@@ -13,7 +13,7 @@
     ".claude/agents/slice-reviewer.md": "36a72e6e02f3533ab2a3de0db0fb1fc483d5bd3d4d6120591bef89043c90acc0",
     ".claude/agents/spec-reviewer.md": "4fce75bbec433d5b2ceb6d21cd6bfc6a823033f44e2b9dce9a825178fa4f89ee",
     ".claude/commands/handover.md": "00bc02245ee543fd9470a0e421b6cfe27f3f85f12c04935b817ddb13a9e90571",
-    ".claude/commands/implement-stack.md": "b0c42da0dea7eabea9ca388d41f307923f014ecfcf8dcb092f3463cec9188e14",
+    ".claude/commands/implement-stack.md": "ceed54cb3985bab858d918ab1a4c48d2c1adac627aca4d3d8ff8f8050415ec6d",
     ".claude/commands/review-plan.md": "8f21ae354d5fe8896bd794841f156855b5e8e1d64a38d24cb3cc589eaca15dfa",
     ".claude/commands/review-slice.md": "a4d1ef112263a2777503dde25c67efb25414911ba915437d9c2221000253d2be",
     ".claude/commands/review-spec.md": "c5b4a9d10aaf3b5e43b14fd8391866f0ec79899870aa9872e231603f1fd6aa3d",

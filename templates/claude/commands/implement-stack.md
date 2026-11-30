@@ -468,7 +468,14 @@ rows are a missing tool or access, not a code fault: they never go to the repair
 count as passing). There is never a second repair pass, and its commits are not reviewed
 again.
 
-1. `git rev-parse HEAD` → `<R0>`. Spawn `fixer` with a repair brief: branch, plan path, ev2's
+1. `git rev-parse HEAD` → `<R0>`, and record the untracked files that are not ignored, so the
+   repair's leftovers can be told apart from them:
+
+   ```bash
+   git ls-files -z --others --exclude-standard > "<S>/untracked-before"
+   ```
+
+   Spawn `fixer` with a repair brief: branch, plan path, ev2's
    sentence that the evidence folder is absent on purpose, the objective's `obligations`,
    every failing row as `O<N> · <label>: expected <expected>, measured <measured>`, and as
    hints the implementer's `unsatisfied:` lines and, from `<S>/previous-results.json`, the
@@ -485,7 +492,20 @@ again.
    [ "$(git rev-parse HEAD)" = "<R0>" ] || { git revert --no-edit --no-commit "<R0>..HEAD" && git commit -q -m "revert: undo the evidence repair of slice <N>"; }
    ```
 
-3. Otherwise run ev1 (the repair's commits are in its range), then ev2 to ev7 once more: the
+   Then run the leftover cleanup below: neither command removes a file the fixer created and
+   did not commit, and a later snapshot would take it for one that was always there.
+
+   The leftover cleanup removes every untracked file that is not ignored, lies outside `<F>`
+   and was not there before the repair, and prints each name it removes:
+
+   ```bash
+   git ls-files -z --others --exclude-standard | grep -zv '^docs/superpowers/evidence/<feature>/slice-<N>/' \
+     | while IFS= read -rd '' f; do grep -qzxF -- "$f" "<S>/untracked-before" || { rm -f -- "$f" && echo "removed $f"; }; done
+   ```
+
+3. Otherwise run the leftover cleanup above — a file the fixer created and did not commit is
+   removed, not measured: the second measurement describes committed code only, as the first
+   did — then run ev1 (the repair's commits are in its range), then ev2 to ev7 once more: the
    whole slice, from scratch, with `<S>/measured-1/results.json` copied to
    `<S>/previous-results.json` first so the labels hold.
 4. In the `results.json` that stands (the second measurement, or the first after an undo) set
@@ -502,23 +522,27 @@ copies of the setup files — then:
 ```bash
 git worktree remove --force "<HITL_TMP>/parent" 2>/dev/null
 args=(); while IFS= read -rd '' f; do args+=(--env-file "$f"); done < <(git ls-files -z -oi --exclude-standard --directory | grep -zv '/$' | grep -zE '(^|/)\.env[^/]*$')
-node scripts/hitl/evidence.mjs scan --folder "<F>" "${args[@]}" || echo "STOP slice <N>: the evidence folder holds a symlink or a value from an ignored .env file"
+node scripts/hitl/evidence.mjs scan --folder "<F>" "${args[@]}" || { echo "STOP slice <N>: the evidence folder holds a symlink or a value from an ignored .env file"; exit 1; }
+node scripts/hitl/evidence.mjs render --results "<F>/results.json" --link-prefix x/ >/dev/null || { echo "STOP slice <N>: render refused results.json before the commit"; exit 1; }
 git add -- "<F>"
 git diff --cached --quiet -- "<F>" || { git commit -q -m "docs(evidence): slice <N>" -- "<F>" && git rev-parse HEAD >> "<HITL_TMP>/evidence-commits"; }
 git log -1 --format=%H -- "<F>"   # <E>
-node scripts/hitl/evidence.mjs render --results "<F>/results.json" --link-prefix "$(scripts/hitl/pr.sh blob-url "<E>")" > "<S>/evidence.md"
-node scripts/hitl/evidence.mjs render --results "<F>/results.json" --link-prefix "$(scripts/hitl/pr.sh blob-url "<E>")" --needs-you > "<S>/needs-you.md"
+url=$(scripts/hitl/pr.sh blob-url "<E>") || { echo "STOP slice <N>: the PR shim gave no link for <E>"; exit 1; }
+node scripts/hitl/evidence.mjs render --results "<F>/results.json" --link-prefix "$url" > "<S>/evidence.md" || { echo "STOP slice <N>: render refused results.json"; exit 1; }
+node scripts/hitl/evidence.mjs render --results "<F>/results.json" --link-prefix "$url" --needs-you > "<S>/needs-you.md" || { echo "STOP slice <N>: render refused results.json"; exit 1; }
 ```
 <!-- hitl:mode no-install -->
 ```bash
 git worktree remove --force "<HITL_TMP>/parent" 2>/dev/null
 args=(); while IFS= read -rd '' f; do args+=(--env-file "$f"); done < <(git ls-files -z -oi --exclude-standard --directory | grep -zv '/$' | grep -zE '(^|/)\.env[^/]*$')
-node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" scan --folder "<F>" "${args[@]}" || echo "STOP slice <N>: the evidence folder holds a symlink or a value from an ignored .env file"
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" scan --folder "<F>" "${args[@]}" || { echo "STOP slice <N>: the evidence folder holds a symlink or a value from an ignored .env file"; exit 1; }
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix x/ >/dev/null || { echo "STOP slice <N>: render refused results.json before the commit"; exit 1; }
 git add -- "<F>"
 git diff --cached --quiet -- "<F>" || { git commit -q -m "docs(evidence): slice <N>" -- "<F>" && git rev-parse HEAD >> "<HITL_TMP>/evidence-commits"; }
 git log -1 --format=%H -- "<F>"   # <E>
-node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url "<E>")" > "<S>/evidence.md"
-node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url "<E>")" --needs-you > "<S>/needs-you.md"
+url=$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url "<E>") || { echo "STOP slice <N>: the PR shim gave no link for <E>"; exit 1; }
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$url" > "<S>/evidence.md" || { echo "STOP slice <N>: render refused results.json"; exit 1; }
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<F>/results.json" --link-prefix "$url" --needs-you > "<S>/needs-you.md" || { echo "STOP slice <N>: render refused results.json"; exit 1; }
 ```
 <!-- hitl:mode end -->
 
@@ -532,9 +556,12 @@ The `--env-file` list is built as the doctrine's worktree copy lists the ignored
 drops, so a `.env*` file inside an ignored folder (`node_modules/`, a build folder) is never
 read — a value nobody in the repository wrote cannot stop the run.
 
-A `scan` refusal is a **STOP** that names the files the script printed, never a value; nothing
-is committed. A `render` refusal here (a reason you wrote holds a marker or a heading) is fixed
-in the reason and rendered again. Artefacts are published for good: step **e**'s push sends
+A `scan` refusal is a **STOP** that names the files the script printed, never a value; the
+block ends there, so nothing is staged or committed. The `render` before the commit checks the
+reasons you wrote in ev8: its refusal (a reason holds a marker or a heading) is fixed in the
+reason and the block run again — nothing was staged. After the commit, a `blob-url` failure is
+the PR shim failing, a **STOP** with its error verbatim, never a reason to fix; a `render`
+refusal there is a **STOP** too, with the script's lines. Artefacts are published for good: step **e**'s push sends
 `<E>` before the PR is created, and the links point at it.
 
 Evidence never stops the stack — a row still failing after the repair is shown in the PR with

@@ -523,6 +523,34 @@ describe("/implement-stack proves each slice's obligations", () => {
         "inside an ignored folder",
       ])
         expect(text, s).toContain(s);
+      // ev9: a refused scan stops before anything is staged; a failed link or render stops too
+      const ev9 = text.slice(i("**ev9."), i("**e. Push and open the PR.**"));
+      expect(ev9).not.toMatch(/\|\| echo "STOP/);
+      const add = ev9.indexOf('git add -- "<F>"');
+      expect(add).toBeGreaterThan(0);
+      for (const line of ev9.split("\n").filter((l) => l.includes(`${ev} scan`)))
+        expect(line).toMatch(/\|\| \{ echo "STOP slice <N>: [^"]+"; exit 1; \}$/);
+      expect(ev9.indexOf(`${ev} scan`)).toBeLessThan(add);
+      // a check render before the commit: a reason you wrote is fixed before anything is staged
+      expect(ev9.indexOf(`${ev} render`)).toBeLessThan(add);
+      for (const line of ev9
+        .split("\n")
+        .filter((l) => l.startsWith(`${ev} render`) || l.startsWith("url=$(")))
+        expect(line, line).toMatch(/\|\| \{ echo "STOP slice <N>: [^"]+"; exit 1; \}$/);
+      expect(ev9).toContain(`${shim} blob-url "<E>") || { echo "STOP slice <N>: the PR shim`);
+      // ev8: what a repair fixer leaves untracked never reaches a later measurement
+      const ev8 = text.slice(i("**ev8."), i("**ev9."));
+      const before = 'git ls-files -z --others --exclude-standard > "<S>/untracked-before"';
+      expect(ev8.indexOf(before)).toBeGreaterThan(-1);
+      expect(ev8.indexOf(before)).toBeLessThan(ev8.indexOf("Spawn `"));
+      expect(ev8).toContain('grep -qzxF -- "$f" "<S>/untracked-before" || { rm -f -- "$f"');
+      expect(ev8.indexOf("the leftover cleanup")).toBeGreaterThan(
+        ev8.indexOf("git reset -q --hard HEAD"),
+      );
+      expect(ev8.slice(ev8.indexOf("3. ")).indexOf("the leftover cleanup")).toBeGreaterThan(-1);
+      expect(ev8.slice(ev8.indexOf("3. ")).indexOf("the leftover cleanup")).toBeLessThan(
+        ev8.slice(ev8.indexOf("3. ")).indexOf("run ev1"),
+      );
       const section = text.slice(i("Body (write it")).indexOf("<one section per pr-section fact");
       if (form === "plugin")
         expect(section).toBeGreaterThan(
