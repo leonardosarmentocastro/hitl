@@ -37,16 +37,20 @@ Expected:
   `wipe: !4 (feat/demo-wipe) opened, draft`, `approval reset on push: unverified (the token
   cannot read it)`, then `Writes a run would make:`, with
   `retarget: !2 (feat/demo-slice-2) to feat/demo` after `merge: !1 (feat/demo-slice-1) into
-  feat/demo`, `retarget: !4 (feat/demo-wipe) to feat/demo` before `mark !4 ready`, and
-  `merge !4` before `merge: !3 (feat/demo) into main`.
+  feat/demo`, `restack the wipe commit onto feat/demo`, then `retarget: !4 (feat/demo-wipe)
+  to feat/demo` before `mark !4 ready`, and `merge !4` before `merge: !3 (feat/demo) into
+  main`; the plan ends with `comment: proof (update of the run record) on !3`.
 - `$W/requests.log` holds only `GET` lines, and nothing printed contains `glpat-dry-run`.
-- Without `--dry-run` (`/hitl:merge-stack !3`): `next '!3'` passes the preflight, reads the
-  token's user (`GET /api/v4/user`) and the umbrella's notes (no run record yet), then exits 1
-  with no JSON step and a stderr line starting `merge-stack: git worktree add`, because the
-  fake is not a git server and `$W/repo` has no commits. Per the command's run loop this is a
+- Without `--dry-run` (`/hitl:merge-stack !3`): `next '!3'` passes the preflight, then, before
+  it reads the run record, exits 1 with no JSON step and a stderr line starting
+  `merge-stack: git worktree add`, because the fake is not a git server and `$W/repo` has no
+  commits. Per the command's run loop this is a
   hand-over: the stderr line is printed with "re-running `/hitl:merge-stack` resumes the run",
   and the loop stops. `$W/requests.log` still holds only `GET` lines: no note was created.
-  (The loop past this point — `wait`, merges, `done-slices` — is covered by `next.test.ts`
-  over a real git origin.)
+  Per the command's Notify section it notifies `merge-stack needs you: <the stderr line>`
+  (or, with no `PushNotification` tool, the printed message is enough).
+  (The loop past this point — `wait`, the slice merges, the wipe MR, the umbrella, `done` and
+  `failed` — is covered by `next.test.ts`, `wipe.test.ts` and `umbrella.test.ts` over a real git
+  origin.)
 
 Stop the server afterwards (`kill %1`).

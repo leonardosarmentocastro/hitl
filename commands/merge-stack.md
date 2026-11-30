@@ -89,7 +89,7 @@ Call `next`, act on its `kind`, and repeat:
   result says (`success`, `red` or `still-running`): `next` decides what it means.
 - **`pause-drafts`** — print the `message` (it lists each Draft MR with its link) and ask the
   operator to take those MRs out of Draft. When they say they have, call `next` again.
-- **`handover`** — print the `message` and stop. When it names dropped commits (the step has
+- **`handover`** — print the `message`, notify (below), and stop. When it names dropped commits (the step has
   `dropped`), tell the operator that re-running `/hitl:merge-stack <umbrella> --accept-drop`
   adopts their push, and that the run record will say so. Pass `--accept-drop` to `next` only
   when they ask for it, and only on the first `next` after the hand-over it answers; every
@@ -99,12 +99,28 @@ Call `next`, act on its `kind`, and repeat:
   node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" next '<umbrella MR URL | !N>' --accept-drop
   ```
 
-- **`done-slices`** — every slice is merged into the feature branch. Print the `message` and
-  stop: merging the wipe MR and the umbrella is not available yet.
+- **`done`** — the umbrella is merged and the final check passed (`done`, or `done with
+  explanation` when other commits landed on the base meanwhile, which it lists). Print the
+  `message` in full: it is the proof, and its last line links it on the umbrella. Notify with
+  `merge-stack: !<N> merged into <base> — proof on the MR` (`<N>` the umbrella's iid, `<base>`
+  its target branch), and stop.
+- **`failed`** — the umbrella is merged but the final check found work missing from the base.
+  Print the `message` in full (it names the files that differ and the merge commit to revert).
+  Notify with `merge-stack FAILED its final check on !<N> — see the session`, and stop. Never
+  revert anything yourself: that is the operator's call.
 
 A CLI exit of 1 or 2 with no JSON step (for example a GitLab 5xx: the request exits 2) is a
-hand-over: print the stderr line and say that re-running `/hitl:merge-stack` resumes the run.
+hand-over: print the stderr line, say that re-running `/hitl:merge-stack` resumes the run, and
+notify with `merge-stack needs you: <the stderr line>`.
 Never chain `sleep` with a command: waiting is `wait`'s job.
+
+### Notify
+
+On `handover`, `done` and `failed`, send a push notification with Claude Code's
+`PushNotification` tool: `merge-stack needs you: <first line of the message>` on a hand-over,
+or the text given above for `done` and `failed`. It is a deferred tool: load it with ToolSearch
+`select:PushNotification` first. If it is not available, or reports the notification was not
+sent, the terminal message is enough: do not retry and do not look for another channel.
 
 Re-running `/hitl:merge-stack <umbrella>` resumes: the run keeps all of its state in the run
 record note on the umbrella, never on disk.
