@@ -491,8 +491,9 @@ in `.hitl/review-context.md`.
   the PR body reads the fold. It holds the `Plan:` line and `## Review decisions`.
 - The umbrella PR shows `## Evidence` after its slices when the feature has proof
   obligations — one row per obligation with the slice PR that proved it and its rows passing
-  out of the total, then every row still failing or unmeasured with its reason; a script
-  builds it and nobody writes it by hand.
+  out of the total, or `not proved` when no slice's results report it, then the rows still
+  failing or unmeasured with their reasons, the first 50 of them; a script builds it and
+  nobody writes it by hand.
 
 <!-- hitl:knob pr-body-sections -->
 - Every PR body has a `## TL;DR`: 1 to 3 bullets, each one line of about 15 words at

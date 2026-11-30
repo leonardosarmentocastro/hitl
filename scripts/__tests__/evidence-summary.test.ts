@@ -136,3 +136,53 @@ it("shares render's refusals", () => {
   expect(r.stderr).toBe(viaRender.stderr);
   expect(run("--results", results(1, [o1], { version: 2 })).status).toBe(2);
 });
+
+/** Writes a spec declaring `ids` (each `### O<N> — heading <N>`) and returns its path. */
+const spec = (ids: number[]) => {
+  const p = join(mkdtempSync(join(tmpdir(), "ev-summary-spec-")), "2026-01-01-x-design.md");
+  const body = ids.map((n) =>
+    [
+      `### O${n} — heading ${n}`,
+      "- **Claim:** c",
+      "- **Reference:** r",
+      "- **Method:** m",
+      "- **Pass rule:** p",
+      "- **Artefact:** a",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(p, ["# X", "", "## Proof obligations", "", ...body].join("\n"));
+  return p;
+};
+
+it("gives every declared obligation without results a row that says it is not proved", () => {
+  const r = run("--results", results(2, [o1]), "--pr", "2=#12", "--specs", spec([1, 2, 3]));
+  expect(r.status).toBe(0);
+  expect(r.stderr).toBe("");
+  expect(r.stdout).toContain(
+    [
+      "| O1 — The Settings screen matches its design | #12 | 1 of 2 |",
+      "| O2 — heading 2 | — | not proved |",
+      "| O3 — heading 3 | — | not proved |",
+      "",
+    ].join("\n"),
+  );
+});
+
+it("refuses a spec it cannot read", () => {
+  const r = run("--results", results(2, [o1]), "--specs", "/nonexistent/spec.md");
+  expect(r.status).toBe(2);
+  expect(r.stdout).toBe("");
+  expect(r.stderr).toContain("evidence: /nonexistent/spec.md: no such file");
+});
+
+it("lists at most 50 non-passing rows, then says how many more", () => {
+  const many = Array.from({ length: 53 }, (_, k) => row(`r${k}`, "1", "2", "fail", "x"));
+  const r = run("--results", results(1, [{ ...o1, rows: many }]));
+  expect(r.status).toBe(0);
+  const lines = r.stdout.split("\n").filter((l) => l.startsWith("- O1 · "));
+  expect(lines).toHaveLength(50);
+  expect(r.stdout).toContain(
+    "- O1 · r49: expected 1, measured 2 — x\n… and 3 more — see the slice PRs\n<!-- /evidence -->\n",
+  );
+});

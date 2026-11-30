@@ -74,6 +74,9 @@ describe("PR body TL;DR (installed render)", () => {
     expect(agent).toContain("`**Proves:**` line other than `none`");
     expect(cmd).toContain("`## TL;DR`, `## Why`, `## Slices`, `## Evidence` or `## Notes`");
     expect(cmd).toContain("node scripts/hitl/evidence.mjs summary");
+    expect(cmd).toContain('--specs <every Spec(s): path> > "<tmp>/block.md"');
+    expect(cmd).toContain('mktemp -d "${TMPDIR:-/tmp}/hitl-umbrella.XXXXXX") && chmod 700');
+    expect(cmd).toContain('rm -rf "<tmp>"');
     expect(cmd).toContain("node scripts/hitl/evidence.mjs splice");
     expect(cmd).toContain(
       "git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json",

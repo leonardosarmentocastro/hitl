@@ -45,13 +45,17 @@
 //     holds whole and with at least one row keeps its artefacts and rows, every reason cleared;
 //     any other has no rows. feature and slice are the given ones, repair is false, and the one
 //     note names the obligations without rows. A missing or unreadable file keeps none.
-//   summary --results <results.json>... [--pr <slice>=<ref>]...
+//   summary --results <results.json>... [--pr <slice>=<ref>]... [--specs <spec>...]
 //     Print the umbrella PR's `## Evidence` block, between the evidence markers, from the
 //     slices' results.json files (each read as render reads it): one table row per obligation,
 //     ordered by id number, with the PR that proved it (`--pr`, a ref like #12 or !12, else
 //     `slice <N>`) and its rows passing out of the total (`not measured` for an obligation
-//     without rows); then every failing or unmeasured row, one `## Needs you` line each, no cap.
-//     A --pr for a slice no file has is ignored. Notes and the repair flag are not shown.
+//     without rows); every obligation the specs declare that no file reports gets the row
+//     `| O<N> — <heading> | — | not proved |`, so it never drops out of the table. Then every
+//     failing or unmeasured row, one `## Needs you` line each, the first 50 only, then
+//     `… and <n> more — see the slice PRs`. A spec is read as `list` reads it; a spec out of
+//     form is refused. A --pr for a slice no file has is ignored. Notes and the repair flag are
+//     not shown.
 //   splice --body <file> --block <file> [--needs-you <file> --old-needs-you <file>]
 //     Print the PR body with the lines from `<!-- evidence -->` to `<!-- /evidence -->` replaced
 //     by the block (a file that begins and ends with those lines, as render or summary print
@@ -150,7 +154,7 @@
 //   evidence: usage: evidence.mjs salvage --results <results.json> --objective <tools json> --feature <feature> --slice <N>
 //   evidence: --feature: must be kebab-case
 //   evidence: --slice: must be a positive integer
-//   evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]...
+//   evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]... [--specs <spec>...]
 //   evidence: summary: no results given
 //   evidence: <results.json>: slice <N> given twice
 //   evidence: <results.json>: O<N> is already reported by slice <M>
@@ -230,7 +234,8 @@ const VERIFY_USAGE =
 const SETTINGS = ".claude/settings.local.json";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const SUMMARY_USAGE =
-  "evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]...";
+  "evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]... [--specs <spec>...]";
+const SUMMARY_CAP = 50;
 const SPLICE_USAGE =
   "evidence: usage: evidence.mjs splice --body <file> --block <file> [--needs-you <file> --old-needs-you <file>]";
 const OPEN_MARK = "<!-- evidence -->";
@@ -1238,7 +1243,7 @@ function render(argv) {
 function summary(argv) {
   let args;
   try {
-    args = readArgs(argv, { single: ["results", "pr"], lists: [], flags: [] });
+    args = readArgs(argv, { single: ["results", "pr"], lists: ["specs"], flags: [] });
   } catch (e) {
     if (e instanceof UsageError) return { code: 2, err: [SUMMARY_USAGE] };
     throw e;
@@ -1272,10 +1277,19 @@ function summary(argv) {
       else owner.set(o.id, { slice: results.slice, obligation: o });
     }
   }
+  const specPaths = args.lists.specs ?? [];
+  const declared = [];
+  if (specPaths.length > 0) {
+    const read = readSpecs(specPaths);
+    errors.push(...read.general);
+    for (const o of read.specs.flatMap((s) => s.obligations))
+      if (!owner.has(o.id)) declared.push(o);
+  }
   if (errors.length > 0) return { code: 2, err: errors };
-  const ordered = [...owner.values()].sort(
-    (a, b) => Number(a.obligation.id.slice(1)) - Number(b.obligation.id.slice(1)),
-  );
+  const ordered = [
+    ...owner.values(),
+    ...declared.map((o) => ({ slice: null, obligation: { id: o.id, heading: o.heading } })),
+  ].sort((a, b) => Number(a.obligation.id.slice(1)) - Number(b.obligation.id.slice(1)));
   const out = [
     OPEN_MARK,
     "## Evidence",
@@ -1285,6 +1299,10 @@ function summary(argv) {
   ];
   const open = [];
   for (const { slice, obligation: o } of ordered) {
+    if (slice === null) {
+      out.push(`| ${o.id} — ${escapeCell(o.heading)} | — | not proved |`);
+      continue;
+    }
     const where = refs.get(slice) ?? `slice ${slice}`;
     const passing =
       o.rows.length === 0
@@ -1293,7 +1311,9 @@ function summary(argv) {
     out.push(`| ${o.id} — ${escapeCell(o.heading)} | ${where} | ${passing} |`);
     for (const r of o.rows) if (r.status !== "pass") open.push(needsYouLine(o.id, r));
   }
-  if (open.length > 0) out.push("", ...open);
+  if (open.length > 0) out.push("", ...open.slice(0, SUMMARY_CAP));
+  if (open.length > SUMMARY_CAP)
+    out.push(`… and ${open.length - SUMMARY_CAP} more — see the slice PRs`);
   out.push(CLOSE_MARK);
   return { code: 0, out: `${out.join("\n")}\n` };
 }

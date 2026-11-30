@@ -63,8 +63,16 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
    measured here and you write no row of it.
    - When the wipe's `status` is `merged`, skip this step — leave the evidence section exactly
      as it is: the results left the branches with the documents.
-   - `<feature>` is the handover document's basename without `.md`. In a temporary directory
-     `<tmp>`, for each stack-table row that has a PR in the step 2 list, read its
+   - `<feature>` is the handover document's basename without `.md`. `<tmp>` is a private
+     temporary directory, made as § 0a of `/hitl:implement-stack` makes its own, and removed when
+     this step ends, whatever its outcome:
+
+     ```bash
+     d=$(mktemp -d "${TMPDIR:-/tmp}/hitl-umbrella.XXXXXX") && chmod 700 "$d" && echo "$d"   # <tmp>
+     rm -rf "<tmp>"                                                                         # at the end of step 2b
+     ```
+
+     In `<tmp>`, for each stack-table row that has a PR in the step 2 list, read its
      `results.json`: a `merged` PR's from the feature branch, an open one's from the slice's
      own branch. Skip a row whose PR is `closed` (declined, not merged): its results prove
      nothing the feature will carry, so they are never counted under "Proved in".
@@ -74,10 +82,13 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
      ```
      A `git show` that fails means that slice has none: delete its empty file and go on.
    - No file at all → leave the evidence section exactly as it is; do not call the script.
-     Otherwise build the block, with one `--results` per file and one `--pr <N>=<ref>` per row
-     with a PR that is not `closed` (`<ref>` from its record):
+     Otherwise build the block, with one `--results` per file, one `--pr <N>=<ref>` per row
+     with a PR that is not `closed` (`<ref>` from its record), and every path listed under the
+     handover document's `Spec(s):` after `--specs`: an obligation the specs declare and no
+     file reports — its PR closed, no PR yet, or no results on its branch — then shows as
+     `not proved` instead of dropping out of the table:
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" summary --results "<tmp>/slice-<N>.json" --pr <N>=<ref> > "<tmp>/block.md"
+     node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" summary --results "<tmp>/slice-<N>.json" --pr <N>=<ref> --specs <every Spec(s): path> > "<tmp>/block.md"
      ```
      Exit 2 → there is no block: leave the evidence section exactly as it is and report the
      script's lines verbatim after the `created:` / `updated:` line. Never stop for it.
