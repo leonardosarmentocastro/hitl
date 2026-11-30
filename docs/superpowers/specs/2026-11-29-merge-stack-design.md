@@ -2,7 +2,7 @@
 
 **Review mode:** elaborate
 **Ticket:** none
-**Reviewed:** round 1 (2026-11-29).
+**Reviewed:** round 1 (2026-11-29) · round 2 (2026-11-29).
 
 ## Why
 
@@ -80,7 +80,7 @@ they are kept whole, not slimmed.
 |---|---|
 | Stack table header written `PR`, wipe MR absent as a row: preflight handed over every time | Read the table as `/hitl:umbrella-pr` writes it (`slice \| title \| PR`, header case-insensitive, `MR` accepted too, ref `!N`). The wipe MR is found by its head branch `<feature>-wipe` through the shim's `list`, never as a table row. Never repaired by hand: the command does not edit descriptions. |
 | GitLab did not always retarget the next slice after a squash merge | After each merge the command checks the next MR's target and sets it to the feature branch itself (`retarget`), and records it |
-| Manual interventions (a hand retarget) are invisible in the run record | Every write the command makes (retargets, operator-changed branches it re-baselines) is a line in the run record; a re-run lists changes made outside it |
+| Manual interventions (a hand retarget) are invisible in the run record | Every write the command makes (retargets, operator-changed branches it re-baselines) is a line in the run record; a re-run lists changes made outside it. Before re-baselining a branch the operator pushed, it compares the old and new patch-id sets: a change that disappeared is a hand-over naming the commit, unless the re-run passes `--accept-drop`, which the proof records (operator's call) |
 | 405 on merge while "mergeable": the pipeline had just restarted after a restack | A 405 or "pipeline not finished" refusal right after a push is retried after re-reading the MR; only a refusal that persists is a hand-over |
 | `wait` could block 60 minutes and reported "no pipeline" as an outcome | `wait` returns after a bounded poll with `still-running`; only `next` judges timeouts (no pipeline 60 minutes after the push is the only hand-over) |
 | `continue` broke on a skipped pipeline and on a deleted file | Both reproduced as failing tests first (the notes do not say more than this; see *Left to the builder*) |
@@ -99,12 +99,16 @@ Per the doctrine the wipe MR merges "last — after every slice, before the umbr
    the **base**. The stack is the `<!-- stack -->` table; each slice must have an MR (a `—` cell is a
    hand-over naming the slice). Checks: slice 1 targets the feature branch, slice k targets slice
    k−1's branch, or the feature branch once k−1 merged; merged slices are a prefix; a draft anywhere
-   in the stack pauses and lists it; a missing approval on an open slice or the umbrella is a
-   hand-over; the wipe MR, found by its exact head branch, is an expected part of the stack when
-   open, is skipped when already merged (a resume), and is a hand-over when closed or listed twice.
+   in the stack pauses and lists it, except the wipe MR; a missing approval on an open slice, the
+   wipe MR or the umbrella is a hand-over. The wipe MR is found by its exact head branch: closed
+   records are ignored (hitl opens a new one after a close); one open is an expected part of the
+   stack, one merged is skipped (a resume), two open or none-but-closed is a hand-over. hitl always
+   opens it as a draft; the command marks it ready at step 3 and records that as a write (operator's
+   call: it is generated, so it never pauses the run).
    **Project facts:** preflight reads what the API shows (squash setting, protected branches, the
    approval-reset setting) and hands over before the first write when a fact the run relies on does
-   not hold: squash assumed, the feature and slice branches not protected against force-push. A
+   not hold: squash assumed, the feature and slice branches not protected against force-push,
+   approvals not removed when commits are added (a restack pushes every branch). A
    setting the token cannot read (403) is recorded in the run record as unverified, not guessed; an
    approval reset surfaces later as a merge refusal, which is already a hand-over. Read the run record
    if one exists; the first real `next` creates it (a dry run never writes). `--dry-run` prints the plan
@@ -113,16 +117,22 @@ Per the doctrine the wipe MR merges "last — after every slice, before the umbr
    then every open slice bottom up with `rebase --onto <its parent's new head> <its baseline fork
    point>`, each pushed with `--force-with-lease`, each checked against the baseline patch-id
    fingerprint recorded for it (zero-context `git patch-id --stable`; the baseline is written to the
-   run record before any push). The base moving after this point is handled only at step 4.
+   run record before any push). Every commit must match its baseline patch-id exactly, except a
+   commit whose conflict Claude resolved: it is the only allowed mismatch, and the run record keeps
+   its old and new patch-id and the resolution's diff, which the proof shows. The base moving after
+   this point is handled only at step 4.
 2. **Per slice, bottom up:** wait for green (a green tree already recorded counts); merge through the
    API with the head SHA; poll until merged; **check** the feature branch's tree equals the slice's
    head tree; restack and retarget the next MR with `rebase --onto <feature branch> <merged head>`.
-3. **The wipe MR** (when the feature has one): restack it onto the feature branch like a slice,
-   retarget it, merge it. Its commit carries `[skip ci]`, so it has no pipeline: a missing or skipped
+3. **The wipe MR** (when the feature has one): it is one generated commit, built on slice N's head
+   as it was before any restack, so it is never rebased like a slice. Its one commit is carried onto
+   the feature branch (`rebase --onto <feature branch> <wipe head>^`), and the result must delete
+   only files under `docs/superpowers/` and leave none there; anything else is a hand-over. Then
+   retarget it, mark it ready, merge it. Its commit carries `[skip ci]`, so it has no pipeline: a missing or skipped
    pipeline on it is not a wait and not a hand-over. It gets no fix attempts. Merged before the
    umbrella, so the feature branch holds no transient docs when it reaches the base.
 4. **The umbrella:** before the wipe merges, wait for the umbrella's own pipeline to be green on the
-   feature head (it is the only pipeline that sees the whole stack against the base). After the wipe
+   feature head, which holds every slice. After the wipe
    merges, that green still stands only if the wipe changed nothing outside `docs/superpowers/`
    (checked by diffing the pre-wipe and current heads); anything else is a hand-over. With no wipe
    MR, the umbrella's pipeline on its current head gates as usual. Then rebase the feature branch
@@ -150,7 +160,9 @@ and a re-run removes leftovers of a crashed run before it starts.
 
 **Proof of the checks:** each check has a test that injects the loss it guards: a restack that drops a
 commit fails the fingerprint check; a merge whose result lacks a slice's change fails the tree check;
-a base commit landing in the window gives "done with explanation"; a lost file gives "failed". The
+a base commit landing in the window gives "done with explanation"; a lost file gives "failed"; an
+operator push that drops a commit, then a re-run, is a hand-over naming it; a wipe commit carried
+onto a restacked stack deletes only the docs. The
 fake GitLab starts from the behaviours the original's fake already modelled across its six real runs;
 a behaviour not seen in a real response is marked as an assumption in the fake. The command's text is
 proven by a dry run on a fixture under `.claude/fixtures/`, as AGENTS.md requires for prompts.
@@ -202,8 +214,12 @@ Settled after the builder check; these are the design's calls, not the operator'
   repairing the stack table or a description from the command. Review round 1: a lock against two
   concurrent runs on one umbrella (`--force-with-lease` already refuses overwrites); a stricter rule
   for a red slice before slice 4 exists (hand-over and re-run is the designed path).
+  Review round 2: noting in the proof that the umbrella was approved before its code reached it
+  (the human reviews the stack anyway).
 - **Forwarded to the plan gate:** the plugin-file list, plugin-drift test and release wiring a
-  plugin-only command touches (review round 1).
+  plugin-only command touches (review round 1); a feature head rebased at step 4 whose commit
+  message carries `[skip ci]` gets no pipeline, so the plan must make that push get one (review
+  round 2).
 
 ## Left to the builder
 
