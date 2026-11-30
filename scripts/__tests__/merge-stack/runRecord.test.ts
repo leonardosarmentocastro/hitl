@@ -69,6 +69,29 @@ describe("run record", () => {
     expect(proof).toContain("!11 — merged as c11 — contents ✓");
   });
 
+  it("a resolution diff holding a code fence stays inside its own fenced block", () => {
+    const diff = [
+      "--- a/README.md",
+      "+++ b/README.md",
+      "@@ -1,3 +1,3 @@",
+      " ```",
+      "-old",
+      "+new",
+      " ````",
+    ].join("\n");
+    const resolved = [
+      { branch: "feat/x-slice-1", files: ["README.md"], note: "kept both", commit: "r1", diff },
+    ];
+    const lines = renderProof(STACK, record({ resolved }));
+    const open = lines.findIndex((l) => /^ {4}`{3,}diff$/.test(l));
+    expect(open).toBeGreaterThan(-1);
+    const fence = lines[open].trim().length - "diff".length;
+    // The first line a Markdown renderer reads as closing the block: backticks only, as many.
+    const closes = (l: string) => /^`+$/.test(l.trim()) && l.trim().length >= fence;
+    const close = lines.findIndex((l, i) => i > open && closes(l));
+    expect(lines.slice(open + 1, close).map((l) => l.slice(4))).toEqual(diff.split("\n"));
+  });
+
   it("ignores other notes", () => {
     expect(parseRecord("LGTM")).toBeNull();
   });

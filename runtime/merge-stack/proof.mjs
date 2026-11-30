@@ -43,17 +43,21 @@ export function renderProof(stack, record) {
       const ids = `patch-id ${(r.oldPatchId ?? "").slice(0, 12) || "empty"} → ${(r.newPatchId ?? "").slice(0, 12) || "empty"}`;
       const at = r.commit ? short(r.commit) : "the commit emptied by the resolution";
       lines.push(`  - ${r.branch}: ${r.files.join(", ")} — ${r.note} (${at}, ${ids})`);
-      if (r.diff)
+      if (r.diff) {
+        // Longer than any backtick run in the diff, so a fence in a resolved file cannot close it.
+        const longest = Math.max(0, ...(r.diff.match(/`+/g) ?? []).map((run) => run.length));
+        const fence = "`".repeat(Math.max(3, longest + 1));
         lines.push(
           "",
-          "    ```diff",
+          `    ${fence}diff`,
           ...r.diff
             .trimEnd()
             .split("\n")
             .map((l) => `    ${l}`),
-          "    ```",
+          `    ${fence}`,
           "",
         );
+      }
     }
   }
 
