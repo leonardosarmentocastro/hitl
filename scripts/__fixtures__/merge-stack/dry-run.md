@@ -1,0 +1,43 @@
+# `/hitl:merge-stack` — manual dry run
+
+Proves the command's text on a fixture, as `AGENTS.md` asks of prompts. It lives here, not
+under `.claude/fixtures/`, because that folder is rendered from `templates/` and this command
+is plugin-only.
+
+The fixture `stack.json` is a fake GitLab state: umbrella `!3` (`feat/demo` → `main`), slices
+`!1` and `!2`, the draft wipe MR `!4` (`feat/demo-wipe`), every MR approved, squash
+`default_on`, only `main` protected, and the project's approval settings unreadable (403).
+
+From the repository root, with the plugin root `$PLUGIN` (this checkout):
+
+```bash
+PLUGIN=$PWD
+W=$(mktemp -d)
+cp scripts/__fixtures__/merge-stack/stack.json "$W/state.json"
+node scripts/__fixtures__/fake-gitlab/server.mjs --state "$W/state.json" --log "$W/requests.log" > "$W/port" &
+sleep 1; PORT=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").split("\n")[0]).port)' "$W/port")
+git init -q -b main "$W/repo" && git -C "$W/repo" remote add origin "http://127.0.0.1:$PORT/g/r.git"
+git -C "$W/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+export GITLAB_URL="http://127.0.0.1:$PORT" GITLAB_TOKEN=glpat-dry-run HITL_HOME="$W/hitl-home"
+printf 'none\n' > "$W/gates.md"
+node "$PLUGIN/runtime/memory.mjs" write --repo "$W/repo" --name gates --type gates --description "The local gates for this project" --body-file "$W/gates.md"
+cd "$W/repo"
+```
+
+(`none` is the answer "this repository has no gates", the doctrine's *Confirming gates*. The
+fake is not a git server, so the base branch is set locally rather than asked of the remote.)
+
+Then follow `commands/merge-stack.md` for `/hitl:merge-stack !3 --dry-run`, with
+`CLAUDE_PLUGIN_ROOT=$PLUGIN`.
+
+Expected:
+
+- The context step exits 0, `Host: gitlab`; the token is set.
+- `preflight '!3' --dry-run` prints `kind: "plan"`. Its message lists slices `!1` and `!2`,
+  `wipe: !4 (feat/demo-wipe) opened, draft`, `approval reset on push: unverified (the token
+  cannot read it)`, then `Writes a run would make:`, with `merge !4` before
+  `merge: !3 (feat/demo) into main`.
+- `$W/requests.log` holds only `GET` lines, and nothing printed contains `glpat-dry-run`.
+- Without `--dry-run`: `Running a merge is not available yet: only --dry-run.`
+
+Stop the server afterwards (`kill %1`).
