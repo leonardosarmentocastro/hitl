@@ -31,8 +31,11 @@ import { conflictStep, pushWithLease, stagedOutside } from "./restack.mjs";
 import { loadRecord, saveRecord } from "./runRecord.mjs";
 import { featureResolved } from "./umbrella.mjs";
 
-/** `<<<<<<<` or `>>>>>>>` opening a line, or `=======` as the whole line. */
-const MARKERS = /^(?:<{7}|>{7})(?: |$)|^={7}$/m;
+/**
+ * `<<<<<<<` or `>>>>>>>` opening a line. A line of seven `=` alone (an rST underline) is not a
+ * marker: inside a marker block, the block's own `<<<<<<<` or `>>>>>>>` is found too.
+ */
+const MARKERS = /^(?:<{7}|>{7})(?: |$)/m;
 
 const hasMarkers = (dir, file) => {
   const path = join(dir, file);

@@ -174,6 +174,28 @@ describe("a restack conflict", () => {
     expect(proof).toContain("+main five, slice five");
   });
 
+  it("continue accepts a line of seven = that is not part of a marker block", async () => {
+    const { step } = await conflictOnSliceOne();
+    // An rST heading underline under a seven-letter title.
+    const text = `Install\n=======\n${withLine(5, "main five, slice five")}`;
+    writeFileSync(join(step.worktree, "a.txt"), text);
+
+    const after = await cont();
+
+    expect([after.kind, after.iid], after.message).toEqual(["wait", 11]);
+    expect(git(work, ["show", `${originHead(work, S1)}:a.txt`]).stdout).toBe(text);
+  });
+
+  it("continue refuses a marker block's closing line left alone", async () => {
+    const { step } = await conflictOnSliceOne();
+    writeFileSync(join(step.worktree, "a.txt"), `${withLine(5, "main five")}>>>>>>> s1: a\n`);
+
+    const again = await cont();
+
+    expect(again.kind).toBe("conflict");
+    expect(again.message).toMatch(/conflict markers remain in a\.txt/);
+  });
+
   it("the resolved commit is recorded with both patch-ids and is the only accepted mismatch", async () => {
     const { step, s1 } = await conflictOnSliceOne();
     resolveIn(step);
