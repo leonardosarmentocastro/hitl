@@ -147,8 +147,11 @@ export async function readStack(gitlab, umbrellaIid) {
     problems.push(`stack table row ${wipeRow + 1}: !${wipe.iid} is the wipe MR, not a slice`);
   } else if (wipe?.state === "opened" && complete && slices.length > 0) {
     // The wipe builder puts the wipe on the top slice: another target means the table is short.
-    const top = merged === slices.length ? feature : slices[slices.length - 1].source;
-    if (wipe.target !== top) {
+    // Once every slice merged, GitLab may keep the top slice's branch as its target: the run
+    // retargets it.
+    const topSlice = slices[slices.length - 1].source;
+    const top = merged === slices.length ? feature : topSlice;
+    if (wipe.target !== top && !(top === feature && wipe.target === topSlice)) {
       const where = top === feature ? top : `${top} (the top of the stack table)`;
       problems.push(
         `the wipe MR !${wipe.iid} targets ${wipe.target}, not ${where}: a slice may be missing from the stack table`,

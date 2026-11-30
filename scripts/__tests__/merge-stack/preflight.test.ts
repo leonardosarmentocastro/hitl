@@ -248,20 +248,29 @@ describe("preflight", () => {
     );
   });
 
-  it("every slice merged: the wipe MR must target the feature branch", async () => {
+  it("every slice merged: the wipe MR targets the feature branch, or the merged top slice's", async () => {
     const merged = world({
       11: { state: "merged" },
       12: { state: "merged", target_branch: "feat/x" },
       15: { target_branch: "feat/x" },
     });
     expect((await step(merged)).step.kind).toBe("plan");
+    // GitLab may keep the merged top slice's branch as the wipe's target: the run retargets it.
     const stale = world({
       11: { state: "merged" },
       12: { state: "merged", target_branch: "feat/x" },
     });
-    const { step: s } = await step(stale);
+    const { step: kept } = await step(stale);
+    expect(kept.kind, kept.message).toBe("plan");
+    expect(kept.message).toContain("Next: merge the wipe MR !15.");
+    const elsewhere = world({
+      11: { state: "merged" },
+      12: { state: "merged", target_branch: "feat/x" },
+      15: { target_branch: "feat/other" },
+    });
+    const { step: s } = await step(elsewhere);
     expect(s.kind).toBe("handover");
-    expect(s.message).toContain("the wipe MR !15 targets feat/x-slice-2, not feat/x");
+    expect(s.message).toContain("the wipe MR !15 targets feat/other, not feat/x");
   });
 
   it("a locked slice MR: wait or hand over, never drop the slice", async () => {
