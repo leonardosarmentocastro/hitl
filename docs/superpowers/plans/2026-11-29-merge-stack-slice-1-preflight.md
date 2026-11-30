@@ -151,3 +151,10 @@
 - [ ] **Step 2: Dry run** the command by the procedure in `dry-run.md`. Expected: the plan lists 2 slices, the wipe and the writes. Record the output in the PR body's fold.
 - [ ] **Step 3: Run the gates**: `pnpm test` and `pnpm format:check`. Expected: both green.
 - [ ] **Step 4: Commit** `feat(merge-stack): /hitl:merge-stack command with --dry-run`.
+
+## Review decisions
+
+- Implementer, Task 1: the fake's project record lives in `GitlabState.projectRecord`, not
+  `project`. `GitlabState.project` already holds the url-encoded project id the fake routes
+  on, and the PR shim's tests set it; the field is renamed, the route and the client are as
+  planned.
