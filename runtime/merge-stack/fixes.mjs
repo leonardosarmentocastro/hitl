@@ -4,18 +4,12 @@
 // `next` answers a red pipeline with a `red` step (the worktree checked out on the red head, the
 // failing jobs listed); Claude reads the logs (`job-log`), commits one fix in the worktree and
 // calls `fixed`, which pushes it, counts the attempt in the run record (so the count survives a
-// resume), lists it, and notes it on the MR. The umbrella counts under the key `"father"`.
+// resume), lists it, and notes it on the MR. The fix is saved as pending before the push
+// (`ownPush.mjs`). The umbrella counts under the key `"father"`.
 
-import {
-  contains,
-  fingerprint,
-  git,
-  headOf,
-  openWorktree,
-  perCommitPatchIds,
-  worktreeName,
-} from "./git.mjs";
+import { contains, git, headOf, openWorktree, worktreeName } from "./git.mjs";
 import { copiedPaths, presentCopies } from "./borrow.mjs";
+import { finishPush, postNotes } from "./ownPush.mjs";
 import { readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
 import { pushWithLease } from "./restack.mjs";
@@ -165,6 +159,24 @@ export async function recordFix(ctx, { iid, summary }) {
     );
   }
 
+  const n = attempts + 1;
+  const body = `merge-stack fix ${n}/${MAX_FIXES}: ${summary} (${short(top)})`;
+  // Saved before the push: a re-run that finds `top` on origin records it as this run's own.
+  record.pendingPush = {
+    kind: "fix",
+    branch,
+    head: top,
+    at: new Date(now()).toISOString(),
+    key,
+    n,
+    fix: { iid: fixIid(iid, umbrellaIid), sha: top, summary },
+    notes: [{ iid, branch, body }],
+  };
+  let noteId = loaded.noteId;
+  const save = async () => {
+    noteId = await saveRecord(gitlab, umbrellaIid, noteId, record, renderProof(stack, record));
+  };
+  await save();
   const refused = pushWithLease(dir, branch, red, top);
   if (refused?.kind === "lease") {
     return handover(
@@ -176,28 +188,9 @@ export async function recordFix(ctx, { iid, summary }) {
       `GitLab declined the push to ${branch}: ${refused.detail}. That branch was not changed; lift the refusal (a push rule or hook), then re-run /hitl:merge-stack.`,
     );
   }
-  const n = attempts + 1;
-  const at = new Date(now()).toISOString();
-  record.attempts[key] = n;
-  record.fixes.push({ iid: fixIid(iid, umbrellaIid), sha: top, summary });
-  record.pushed[branch] = top;
-  record.pushedAt[branch] = at;
-  // The fix is now part of the branch's own change: a later restack of it is checked against it.
-  const snap = branch === feature ? record.baseline.feature : record.baseline.slices[branch];
-  if (snap?.fork && contains(dir, snap.fork, top)) {
-    snap.fingerprint = fingerprint(dir, snap.fork, top);
-    snap.patchIds = perCommitPatchIds(dir, snap.fork, top);
-  }
-  const u = branch === feature ? record.umbrella : null;
-  if (u) {
-    // A head the run fixed, not the one it rebased: its own pipeline gates it.
-    Object.assign(u, { F: top, rebased: false, preWipeGreen: false, created: null, seenAt: at });
-    if (u.fingerprint !== null && u.B) u.fingerprint = fingerprint(dir, u.B, top);
-  }
-  const body = `merge-stack fix ${n}/${MAX_FIXES}: ${summary} (${short(top)})`;
-  record.writes.push({ kind: "note", iid, branch, detail: body, at });
-  await saveRecord(gitlab, umbrellaIid, loaded.noteId, record, renderProof(stack, record));
-  await gitlab.createNote(iid, body);
+  finishPush(dir, stack, record, now);
+  await save();
+  await postNotes(gitlab, record, save, now);
   return {
     kind: "wait",
     message: `Pushed fix ${n}/${MAX_FIXES} on !${iid} (${short(top)}); waiting for its pipeline.`,

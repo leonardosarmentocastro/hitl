@@ -196,6 +196,54 @@ describe("a restack conflict", () => {
     expect(again.message).toMatch(/conflict markers remain in a\.txt/);
   });
 
+  it("a resolution whose record failed to save after the push is the run's own on the re-run", async () => {
+    const { step, s1 } = await conflictOnSliceOne();
+    resolveIn(step);
+    // GitLab fails the first record save that comes after the push.
+    const arm = () =>
+      gitlab.onCall("updateNote", () => {
+        if (originHead(work, S1) !== s1) throw new Error("gitlab 502");
+        arm();
+      });
+    arm();
+    await expect(cont()).rejects.toThrow("gitlab 502");
+    const pushed = originHead(work, S1);
+    expect(pushed, "pushed").not.toBe(s1);
+
+    const after = await run();
+
+    expect([after.kind, after.iid], after.message).toEqual(["wait", 11]);
+    expect(originHead(work, S1)).toBe(pushed);
+    const data = await record();
+    expect(data.rebaseInProgress).toBeNull();
+    expect(data.resolved).toHaveLength(1);
+    expect(data.resolved[0]).toMatchObject({ branch: S1, commit: pushed, note: NOTE });
+    const outside = data.writes.filter((w: { kind: string }) =>
+      ["rebaseline", "accept-drop"].includes(w.kind),
+    );
+    expect(outside).toEqual([]);
+    const body = `merge-stack resolved a conflict in a.txt: ${NOTE}`;
+    expect(await notesOn(11)).toEqual([body]);
+    expect(data.writes.at(-1)).toMatchObject({ kind: "note", iid: 11, detail: body });
+  });
+
+  it("a resolution's note write is recorded only once the note is posted", async () => {
+    const { step } = await conflictOnSliceOne();
+    resolveIn(step);
+    gitlab.onCall("createNote", () => {
+      throw new Error("gitlab 502");
+    });
+    await expect(cont()).rejects.toThrow("gitlab 502");
+    const notes = (await record()).writes.filter((w: { kind: string }) => w.kind === "note");
+    expect(notes, "not listed: it was never posted").toEqual([]);
+
+    await run();
+
+    const body = `merge-stack resolved a conflict in a.txt: ${NOTE}`;
+    expect(await notesOn(11)).toEqual([body]);
+    expect((await record()).writes.at(-1)).toMatchObject({ kind: "note", iid: 11, detail: body });
+  });
+
   it("the resolved commit is recorded with both patch-ids and is the only accepted mismatch", async () => {
     const { step, s1 } = await conflictOnSliceOne();
     resolveIn(step);

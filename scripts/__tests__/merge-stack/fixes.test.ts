@@ -129,6 +129,49 @@ describe("a red pipeline", () => {
     expect(data.writes.at(-1)).toMatchObject({ kind: "note", iid: 11, detail: body });
   });
 
+  it("a fix whose record failed to save after the push is the run's own on the re-run", async () => {
+    const red = await run();
+    const sha = commitFix(red, "s1 repaired");
+    // GitLab fails the first record save that comes after the push.
+    const arm = () =>
+      gitlab.onCall("updateNote", () => {
+        if (originHead(work, S1) === sha) throw new Error("gitlab 502");
+        arm();
+      });
+    arm();
+    await expect(fixed(11, "repaired s1")).rejects.toThrow("gitlab 502");
+    expect(originHead(work, S1), "pushed").toBe(sha);
+
+    const step = await run();
+
+    expect([step.kind, step.iid, step.sha], step.message).toEqual(["wait", 11, sha]);
+    const data = await record();
+    expect(data.attempts).toEqual({ 11: 1 });
+    expect(data.fixes).toEqual([{ iid: 11, sha, summary: "repaired s1" }]);
+    expect(data.writes.filter((w: { kind: string }) => w.kind === "rebaseline")).toEqual([]);
+    const body = `merge-stack fix 1/3: repaired s1 (${sha.slice(0, 8)})`;
+    expect(await notesOn(11)).toEqual([body]);
+    expect(data.writes.at(-1)).toMatchObject({ kind: "note", iid: 11, detail: body });
+  });
+
+  it("a fix's note write is recorded only once the note is posted", async () => {
+    const red = await run();
+    const sha = commitFix(red, "s1 repaired");
+    gitlab.onCall("createNote", () => {
+      throw new Error("gitlab 502");
+    });
+    await expect(fixed(11, "repaired s1")).rejects.toThrow("gitlab 502");
+    const body = `merge-stack fix 1/3: repaired s1 (${sha.slice(0, 8)})`;
+    const notes = (await record()).writes.filter((w: { kind: string }) => w.kind === "note");
+    expect(notes, "not listed: it was never posted").toEqual([]);
+    expect((await record()).fixes).toEqual([{ iid: 11, sha, summary: "repaired s1" }]);
+
+    await run();
+
+    expect(await notesOn(11)).toEqual([body]);
+    expect((await record()).writes.at(-1)).toMatchObject({ kind: "note", iid: 11, detail: body });
+  });
+
   it("fixed refuses without exactly one new commit", async () => {
     const red = await run();
 

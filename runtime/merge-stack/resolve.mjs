@@ -5,8 +5,8 @@
 // resolution is committed as the replayed commit (its message and author kept), so the resolved
 // commit is known: it is the one commit allowed to differ from its baseline patch-id, and the
 // record keeps its old and new patch-id and its diff. Every other replayed commit must keep its
-// patch-id. The result is pushed with lease against the head the rebase started from, listed in
-// the run record and noted on its MR; a restacked branch's baseline becomes its resolved change,
+// patch-id. The result is saved as pending (`ownPush.mjs`), pushed with lease against the head
+// the rebase started from, listed in the run record and noted on its MR; a restacked branch's baseline becomes its resolved change,
 // so a later restack of it is checked against that. Then the run resumes as `next` does.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -25,11 +25,11 @@ import {
 } from "./git.mjs";
 import { copiedPaths, presentCopies } from "./borrow.mjs";
 import { next } from "./next.mjs";
+import { finishPush, postNotes } from "./ownPush.mjs";
 import { readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
 import { conflictStep, pushWithLease, stagedOutside } from "./restack.mjs";
 import { loadRecord, saveRecord } from "./runRecord.mjs";
-import { featureResolved } from "./umbrella.mjs";
 
 /**
  * `<<<<<<<` or `>>>>>>>` opening a line. A line of seven `=` alone (an rST underline) is not a
@@ -247,6 +247,19 @@ export async function continueRebase(ctx, { note }) {
     await save();
     return handover(checked.message);
   }
+  // Saved before the push: a re-run that finds `head` on origin records it as this run's own.
+  record.pendingPush = {
+    kind: "resolution",
+    branch,
+    head,
+    at: new Date(now()).toISOString(),
+    onto: ongoing.onto,
+    place: ongoing.place,
+    ids: checked.ids,
+    done,
+    notes: done.map((r) => ({ iid, branch, body: resolutionNote(r) })),
+  };
+  await save();
   const refused = pushWithLease(dir, branch, ongoing.from, head);
   if (refused?.kind === "lease") {
     return handover(
@@ -258,24 +271,8 @@ export async function continueRebase(ctx, { note }) {
       `GitLab declined the push to ${branch}: ${refused.detail}. That branch was not changed; lift the refusal (a push rule or hook), then re-run /hitl:merge-stack.`,
     );
   }
-  const at = new Date(now()).toISOString();
-  record.pushed[branch] = head;
-  record.pushedAt[branch] = at;
-  const fp = fingerprint(dir, ongoing.onto, head);
-  if (ongoing.place === "umbrella") {
-    featureResolved(record, head, ongoing.onto, fp, now);
-  } else {
-    const snap =
-      branch === stack.umbrella.source ? record.baseline.feature : record.baseline.slices[branch];
-    if (snap) Object.assign(snap, { fork: ongoing.onto, fingerprint: fp, patchIds: checked.ids });
-  }
-  record.resolved.push(...done);
-  const bodies = done.map(resolutionNote);
-  for (const body of bodies) {
-    record.writes.push({ kind: "note", iid, branch, detail: body, at });
-  }
-  record.rebaseInProgress = null;
+  finishPush(dir, stack, record, now);
   await save();
-  for (const body of bodies) await gitlab.createNote(iid, body);
+  await postNotes(gitlab, record, save, now);
   return next(ctx);
 }

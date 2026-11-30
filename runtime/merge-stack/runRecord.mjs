@@ -22,6 +22,8 @@
 //     restored?: boolean }[];
 //   greens: string[];
 //   preWipe?: string | null;
+//   pendingPush?: null | object; // a fix or resolution saved before its push (`ownPush.mjs`)
+//   notesDue?: { iid: number; branch: string; body: string }[]; // notes not yet posted
 //   umbrella?: null | { F: string; B: string; fingerprint: string | null; rebased: boolean;
 //     preWipeGreen: boolean; created: { id: number; sha: string } | null; seenAt: string;
 //     M: string | null; outcome: "done" | "done-with-explanation" | "failed" | null;

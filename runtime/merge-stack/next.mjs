@@ -8,8 +8,10 @@
 // branch and retarget, wait for green, merge, check the feature branch's tree → the umbrella's
 // own green on the feature head → the wipe MR (`wipe.mjs`) → the umbrella and the final check
 // (`umbrella.mjs`), with the wipe's own resume check first. Every record change is saved before
-// the next write. A merged umbrella skips straight to its final check. A run that ends `done` or
-// `failed`, or finds the umbrella merged outside the run, removes its worktree.
+// the next write; a fix or a resolution is saved as pending before its push, and one a failure
+// left pending is finished first (`ownPush.mjs`). A merged umbrella skips straight to its final
+// check. A run that ends `done` or `failed`, or finds the umbrella merged outside the run, removes
+// its worktree.
 //
 // A restack conflict is left in progress for `continue` (`resolve.mjs`) in three places only:
 // the restack on the base, a slice's restack after a fix the run made on the slice below, and
@@ -34,6 +36,7 @@ import {
 } from "./git.mjs";
 import { MAX_FIXES, failedJobs, fixOf, redStep } from "./fixes.mjs";
 import { commitOf, mergeSlice, retargetNext } from "./mergeSlice.mjs";
+import { settlePushes } from "./ownPush.mjs";
 import { preflightStep, readStack } from "./preflight.mjs";
 import { renderProof } from "./proof.mjs";
 import {
@@ -205,14 +208,17 @@ async function run(ctx, opened) {
   record.resolved ??= [];
   record.fixes ??= [];
   record.attempts ??= {};
-  // A rebase the record left in progress was aborted by `openWorktree`: a session that died
-  // mid-resolution restarts that restack.
-  const stale = Boolean(record.rebaseInProgress);
-  record.rebaseInProgress = null;
   let noteId = loaded?.noteId ?? null;
   const save = async () => {
     noteId = await saveRecord(gitlab, umbrellaIid, noteId, record, renderProof(stack, record));
   };
+  // A fix or a resolution this run pushed before a failure kept it from being recorded is
+  // recorded now, as the run's own, and its notes posted.
+  if (loaded) await settlePushes(gitlab, dir, stack, record, save, now);
+  // A rebase the record left in progress was aborted by `openWorktree`: a session that died
+  // mid-resolution restarts that restack.
+  const stale = Boolean(record.rebaseInProgress);
+  record.rebaseInProgress = null;
   if (!loaded || stale) await save();
 
   const umbrellaCtx = {
