@@ -62,9 +62,9 @@ mkdir -p .claude/reviews
 STAMP=$(date +%Y-%m-%d-%H%M%S)
 DIFF=.claude/reviews/$STAMP-<feature>-slice-<N>-diff.patch
 OUT=.claude/reviews/$STAMP-<feature>-slice-<N>-code.md
-git diff "$BASE...HEAD" -- . ':(exclude)pnpm-lock.yaml' > "$DIFF"
+git diff "$BASE...HEAD" -- . ':(exclude)pnpm-lock.yaml' ':(exclude)docs/superpowers/evidence' > "$DIFF"
 [ -s "$DIFF" ] || { echo "refused: empty diff against $PARENT"; rm -f "$DIFF"; exit 1; }
-CHANGED=$(git diff --name-only "$BASE...HEAD" -- . ':(exclude)pnpm-lock.yaml')
+CHANGED=$(git diff --name-only "$BASE...HEAD" -- . ':(exclude)pnpm-lock.yaml' ':(exclude)docs/superpowers/evidence')
 ```
 
 With `--step second`, in place of `OUT` — `ADV` in both modes, `SEC` and `FOL` only in

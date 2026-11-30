@@ -7,8 +7,10 @@
 #   pr.sh edit    <number> --body-file <path>
 #   pr.sh comment <number> --body-file <path>
 #   pr.sh retarget <number> --base <branch>
+#   pr.sh blob-url <sha>
 #
-# stdout is exactly one JSON document: `list` prints an array, every other verb a record:
+# stdout is exactly one JSON document: `list` prints an array, every other verb but `blob-url`
+# a record:
 #   { number, ref, url, head, base, state: open|merged|closed, draft, title, body, head_sha }
 # `ref` is how the host writes a reference to the PR in text: `#12` on GitHub, `!12` on
 # GitLab. Use it in any text posted to the host; `number` is what the verbs take.
@@ -16,7 +18,9 @@
 # it to prove a squash-merged branch saved after the host deleted it. A backend must supply it.
 # `view` adds reviews: [{ author, state: approved|changes_requested|commented, body }] and
 # comments: [{ author, body, created_at }]. `edit`, `comment` and `retarget` return the record
-# they touched; `retarget` changes the PR's base branch.
+# they touched; `retarget` changes the PR's base branch. `blob-url` is the one verb that prints
+# text, not JSON: one line, the prefix that links a file of the repository at the commit <sha>
+# (40 lower-case hex characters), ending in `/` — the path is appended to it.
 #
 # Exit codes: 0 ok · 1 usage (message on stderr) · 2 backend error (the host tool's stderr is
 # passed through) · 3 on `create` only: a PR for that head already exists, and its record is
@@ -24,7 +28,7 @@
 #
 # The backend is `backend.sh` in this directory, installed by /hitl:init for the host the
 # repository uses; it defines backend_create, backend_list, backend_view, backend_edit,
-# backend_comment and backend_retarget. The word is "PR" throughout; it is a merge request on GitLab.
+# backend_comment, backend_retarget and backend_blob_url. The word is "PR" throughout; it is a merge request on GitLab.
 # Where nothing is installed, the plugin's `backend.sh` is a dispatcher instead: on each call it
 # asks host.mjs for the origin remote's host and sources backend-github.sh or backend-gitlab.sh.
 #
@@ -47,6 +51,7 @@ usage() {
   echo "       pr.sh list --head-prefix <p> [--state open|merged|closed|all]" >&2
   echo "       pr.sh view <number> | edit <number> --body-file <f> | comment <number> --body-file <f>" >&2
   echo "       pr.sh retarget <number> --base <b>" >&2
+  echo "       pr.sh blob-url <sha>" >&2
   exit 1
 }
 
@@ -126,6 +131,10 @@ case "$verb" in
     done
     [ -n "$base" ] || usage "retarget needs --base"
     backend_retarget "$number" "$base"
+    ;;
+  blob-url)
+    [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]] && [ $# -eq 1 ] || usage "blob-url needs a full commit id"
+    backend_blob_url "$1"
     ;;
   *)
     usage "unknown verb: $verb"

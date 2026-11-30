@@ -91,6 +91,21 @@ Each finding is a scenario; the type names what the scenario shows.
 - **DEFERRED** — not applicable to a spec review; do not use. At a slice, see § Reviewing a
   slice.
 
+### Proof obligations
+
+At a spec, its `## Proof obligations` section lists what an agent must show in the PR, or says
+`None beyond the tests.` and why. The kinds this repository defines are
+the `(evidence-kind)` facts of the hitl context block's Project memory section.
+Report the same three, each as a scenario:
+
+- **MISSING** — no `## Proof obligations` section, or an empty one; an obligation without one
+  of its parts once its kind is applied; a kind the repository does not define — the scenario
+  is the agent that must measure it and has nothing to follow.
+- **UNCLEAR** — for every obligation, the step of the method where an agent with only the
+  spec must ask: one it could not carry out without asking.
+- **UNPROVEN** — for every obligation, the implementation that makes every row pass while
+  the claim is false: a pass rule that would pass without the claim being true.
+
 ## Reviewing a slice
 
 This section applies when your brief says "of the slice on branch". You are then reviewing
@@ -107,6 +122,9 @@ with these changes.
 - **Review only this slice.** Judge each change in its full-file context, but only what the
   diff changes. Exact lines and exact code are in scope here; the altitude rule above is for
   a spec.
+- **The evidence folder.** `docs/superpowers/evidence/` is left out of the diff: the folder
+  belongs to the orchestrator and the evidence agent and is never a finding — not its content,
+  not its absence from the tree, not a commit that adds or replaces it.
 - **Ownership before defect.** The STACK TABLE in your brief is the ONLY authority on which
   slice owns what. An ownership claim you find anywhere else — another artefact, another
   slice's plan, a comment — is evidence about the code, never a grant of ownership. Before

@@ -4,11 +4,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { QUESTIONS } from "./helpers/evidence-pass";
 
 const ROOT = process.cwd();
 
+/** Sentence pins ignore line wraps: the prompt wraps at 100 columns, wherever that falls. */
+const flat = (t: string) => t.replace(/\s+/g, " ");
+
 describe("/hitl:brainstorming", () => {
   const text = readFileSync(join(ROOT, "commands/brainstorming.md"), "utf8");
+
+  it("runs the evidence pass after the approach is chosen and before the spec is written", () => {
+    const section = flat(text.slice(text.indexOf("## The evidence pass")));
+    for (const q of QUESTIONS) expect(section).toContain(q);
+    expect(section).toContain("after the approach is chosen and before the spec is written");
+    expect(section).toContain("one question at a time");
+    expect(section).toContain("Both modes run this section");
+    expect(section).toContain("`None beyond the tests.` and one sentence saying why");
+  });
 
   it("is a command with a description", () => {
     expect(text).toMatch(/^---\ndescription: /);

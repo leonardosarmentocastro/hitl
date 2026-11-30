@@ -642,3 +642,21 @@ describe("pr.sh edit, comment and retarget on GitLab", () => {
     expect(r.stdout).toBe("");
   });
 });
+
+describe("pr.sh blob-url on GitLab", () => {
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  it("blob-url needs no token and no request, and keeps a subgroup path", () => {
+    const repo = repoWithOrigin("git@gitlab.example:group/sub/r.git");
+    const r = runGitlabShim(shim, repo, ["blob-url", SHA], {
+      GITLAB_URL: "https://gitlab.example/gl",
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`https://gitlab.example/gl/group/sub/r/-/raw/${SHA}/\n`);
+    expect(fake.requests()).toHaveLength(0);
+  });
+  it("blob-url on a remote that is not GitLab is exit 2", () => {
+    expect(
+      runGitlabShim(shim, repoWithOrigin("git@example.org:g/r.git"), ["blob-url", SHA], {}).status,
+    ).toBe(2);
+  });
+});

@@ -18,7 +18,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emit, parseArgs } from "../installer/lib.mjs";
 
-export const FACT_TYPES = ["gates", "review-context", "pr-section", "quirk"];
+export const FACT_TYPES = ["gates", "review-context", "pr-section", "quirk", "evidence-kind"];
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const INDEX = "MEMORY.md";
 
@@ -179,7 +179,7 @@ export function gatesOf(facts) {
 }
 
 const USAGE =
-  "usage: key --repo <dir> | list --repo <dir> | write --repo <dir> --name <n> --type <gates|review-context|pr-section|quirk> --description <d> --body-file <f>";
+  "usage: key --repo <dir> | list --repo <dir> | write --repo <dir> --name <n> --type <gates|review-context|pr-section|quirk|evidence-kind> --description <d> --body-file <f>";
 
 export function run(verb, args) {
   const usage = { code: 1, out: { error: USAGE } };

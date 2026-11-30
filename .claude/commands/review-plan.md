@@ -8,7 +8,9 @@ Run the plan review loop for the current feature's slice plans.
 
 The feature key is the `<feature>` segment of the plan filenames
 `docs/superpowers/plans/<YYYY-MM-DD>-<feature>-slice-<N>-<label>.md` on this branch. If two
-keys are present, ask which. If the human named an explicit set (a spec path and a plan
+keys are present, ask which, and which spec(s) are that key's umbrella: `SPECS` is then
+only the spec(s) the human names for the chosen key, never every spec on the branch, since
+another feature's obligations would read as unproved. If the human named an explicit set (a spec path and a plan
 glob), use that set instead. **A set under `.claude/fixtures/` is a dry run: copy the plans
 and the spec to `.claude/fixtures/scratch/` and review the copy — fold into the copy, commit
 nothing, and delete the copy when the loop ends. The committed fixtures are never
@@ -37,11 +39,33 @@ mkdir -p .claude/reviews
 OUT=.claude/reviews/$(date +%Y-%m-%d-%H%M%S)-$FEATURE-plan.md
 ```
 
+Check the proof-obligation assignment first, on every round: a script reads the
+`## Proof obligations` section of every spec in `$SPECS` and the `**Proves:**` line of every
+plan's header block in `$PLANS`, so that nothing downstream depends on an agent's reading of
+them. In a fixture dry run `$SPECS` and `$PLANS` are the scratch copies' paths. Every run of
+the check — § 1, § 4 and § 6 — first recomputes `$SPECS` and `$PLANS` with step 0's commands
+(in a fixture dry run, the scratch copies' current paths), so a plan added, merged or renamed
+during triage is read.
+
+```bash
+node scripts/hitl/evidence.mjs check --specs $SPECS --plans $PLANS
+```
+
+- Exit 0 → keep its stdout (one line per plan: the plan and the ids it proves, or `none`).
+- Exit 2 → A refusal does not stop the review. Keep every stderr line for step 3; the
+  reviewer still runs.
+- Any exit other than 0 or 2 (a crash, a missing script) is a stop, never a pass: report it,
+  and commit nothing and hand nothing over. This holds for every run of the check, and of
+  § 4's `evidence list` call.
+
+The lines kept are those of the latest run; each run replaces the previous run's.
+
 Spawn `plan-reviewer` with this brief and nothing else:
 
 > Review the plans of feature `<FEATURE>`: <one plan path per line>. Umbrella spec(s):
 > <paths>. Write your review to `<OUT>`. Forwarded from the spec gate: <the items, or
-> "none">. Reply with at most three lines.
+> "none">. Proof-obligation check: <the script's output lines, or its refusal lines>. Reply
+> with at most three lines.
 
 ## 2. Record the round in every plan — before triage
 
@@ -63,6 +87,19 @@ spec's Decisions section — `- **Bubbled up from plan review (round <N+1>)** �
 and why>` — and do NOT reopen `/review-spec`. If it is a design decision it is YOUR CALL and
 the human answers it here.
 
+**Script refusals.** The refusal lines kept from § 1's proof-obligation check enter the table
+too: one row per refusal line, 🔴, Location the plan's `**Proves:**` line
+(`§Proof obligations` for a line naming a spec; the spec's `§Proof obligations O<N>` for a
+line naming only an id), the line's reason as the finding. A reviewer
+finding that says the same is merged into that row. Type MISSING for "no plan proves it" and for a
+plan without the line; CONFLICTS for any other line naming a plan or an id. A line naming a
+spec is a spec gap and follows **Bubble-up**. Its verdict is APPLY or YOUR CALL, never a
+DECLINE. Fixing the `**Proves:**` lines (or the spec) is the only way out. A refusal line that
+names no plan, id or obligation (the usage line, an unknown subcommand, `cannot be read`) is a
+🔴 BREAKS row whose Location is the command's own check call; it stops the handover like any
+other. The refusal lines of § 4's `evidence list` call enter the table the same way: each
+names a spec's obligation, so it is a spec gap and follows **Bubble-up**.
+
 **Wrong gate** items are recorded in the plan's `## Review decisions` section (create at the
 end of the plan) as *forwarded to the code gate: <item>*.
 
@@ -73,7 +110,26 @@ does not refuse the next turn-end; round 2 reviews it with the rest.
 ## 4. Fold in and record
 
 Apply every APPLY and answered YOUR CALL. Record declines in each affected plan's
-`## Review decisions`. Commit:
+`## Review decisions`.
+
+Before the commit, run § 1's proof-obligation check again. While it still refuses, the
+remaining lines are the same question, asked again on the spot, not a new round. Commit only
+when the script exits 0. The one exception: a line the human cannot settle now is recorded as
+an accepted, unresolved blocker; commit the fold-in, then stop as § 5 says — § 6 still refuses
+the handover while the script refuses.
+
+When the fold-in edited a spec's `## Proof obligations` section, § 4's re-check and § 6's
+check also run the spec gate's `evidence list` call on `$SPECS`, with its kinds source, since
+`check` does not read kinds or missing parts:
+
+```bash
+node scripts/hitl/evidence.mjs list --kinds-file AGENTS.md $SPECS
+```
+
+Its refusals are treated like the check's: one 🔴 row each, APPLY or YOUR CALL, no commit and
+no handover while it refuses.
+
+Commit:
 
 ```bash
 git add docs/superpowers && git commit -m "docs(plan): fold in plan review round <N+1>"
@@ -91,6 +147,18 @@ One is too few, two is good, three is too many:
   runs until the human resolves it.
 
 ## 6. Hand back
+
+First, before the handover, run § 1's proof-obligation check once more:
+
+```bash
+node scripts/hitl/evidence.mjs check --specs $SPECS --plans $PLANS
+```
+
+Run the `evidence list` call of § 4 with it when the fold-in edited a spec's
+`## Proof obligations` section. Exit 2 from either → print its lines and treat them as an
+accepted, unresolved blocker: do not run the handover; stop and say the human must resolve it.
+Any other exit than 0 or 2 → a stop, never a pass: print it and do not run the handover. In a
+fixture dry run the call takes the scratch copies' paths.
 
 Report rounds, counts, bubbled-up items and forwarded items. If the loop converged with no
 accepted, unresolved blocker, run the handover now: mode `start` only if no `*-slice-*` branch

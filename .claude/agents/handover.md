@@ -94,6 +94,12 @@ Spec(s): <one path per line>
 | 1 | <slice title: the plan's H1 with its `<feature> — slice <N>:` prefix removed> | <the PR record's ref, or —> |
 <!-- /stack -->
 
+<!-- evidence -->
+## Evidence
+
+_No slice has measured its evidence yet._
+<!-- /evidence -->
+
 ## Fix-up
 <only in fix-up mode; otherwise omit the section>
 ### Slice <N> — <branch> — PR <ref>
@@ -105,6 +111,11 @@ then <branch B> onto <branch A> (old parent tip: <sha of A before its fix-up com
 
 Record each old parent tip with `git rev-parse` at write time: the orchestrator needs it as
 the `rebase --onto` upstream, and it is gone once the parent moves.
+
+Write the five evidence lines (from `<!-- evidence -->` to `<!-- /evidence -->`) only when at
+least one plan's header block has a `**Proves:**` line other than `none`; otherwise omit them.
+You never fill that section and never write a row in it — `/umbrella-pr` does, from the
+measured results.
 
 Write the TL;DR and the Why from the spec's Goal, in the register of explaining to a
 newcomer. The TL;DR says only what changed — no why, no how, no risk; there is no What and no

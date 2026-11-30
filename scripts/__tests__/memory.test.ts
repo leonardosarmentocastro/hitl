@@ -114,8 +114,8 @@ describe("projectKey and memoryDir", () => {
 });
 
 describe("facts", () => {
-  it("knows four fact types", () => {
-    expect(FACT_TYPES).toEqual(["gates", "review-context", "pr-section", "quirk"]);
+  it("knows five fact types", () => {
+    expect(FACT_TYPES).toEqual(["gates", "review-context", "pr-section", "quirk", "evidence-kind"]);
   });
 
   it("round-trips a fact and keeps one index line per fact", () => {
@@ -242,6 +242,27 @@ describe("memory.mjs CLI", () => {
       },
     ]);
     expect(l.out.skipped).toEqual([]);
+  });
+
+  it("writes an evidence-kind fact and names the type in its usage", () => {
+    const r = repo({ origin: "git@github.com:Acme/API.git" });
+    const body = join(tmp("hitl-body-"), "body.md");
+    writeFileSync(body, "- **Method:** m\n");
+    const w = cli(
+      "write",
+      "--repo",
+      r,
+      "--name",
+      "figma-match",
+      "--type",
+      "evidence-kind",
+      "--description",
+      "Design match",
+      "--body-file",
+      body,
+    );
+    expect(w.status).toBe(0);
+    expect(cli("key").out.error).toContain("<gates|review-context|pr-section|quirk|evidence-kind>");
   });
 
   it("is a usage error for an unknown type or a missing argument", () => {

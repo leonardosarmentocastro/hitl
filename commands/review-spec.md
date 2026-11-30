@@ -108,6 +108,30 @@ The spec's `**Ticket:**` header line links the feature's ticket: `none`, or one 
 
   No other case sets or changes the line: the human edits it by hand, in a commit.
 
+### Proof obligations
+
+A script reads the spec's `## Proof obligations` section, so that nothing downstream depends
+on an agent's reading of it. Run it on `$SPEC` and on every other
+`docs/superpowers/specs/*-design.md` in the working tree, since obligation ids are unique
+across all of them:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>" "$SPEC" <every other docs/superpowers/specs/*-design.md in the working tree>
+```
+
+`<Memory>` is the `Memory:` line of the hitl context block.
+
+- Exit 0 → nothing to triage from the script.
+- Exit 2 → A refusal does not stop the review. Keep every stderr line for step 3.
+- Any other exit (a crash, a missing script) → a stop, never a pass: print it, review nothing,
+  commit nothing and hand nothing over.
+
+This section only defines the check; it runs where it is called. § 1 and § 1E each open with
+it, so it runs once at the start of every round, before the reviewer is spawned. It also runs
+before the "two rounds have run" stop below, whose message then lists the refusal lines it
+printed. The lines kept are those of the latest run; each run replaces the previous run's.
+The reviewers' briefs do not change: nothing about the script's output is passed to them.
+
 In elaborate and complete mode, before applying the count below: the limit is two recorded rounds, whatever that count has been tuned to. Count the recorded rounds as the next paragraph describes, ignoring its limit. If two are recorded, stop, and add to the stop message: "this command cannot tell whether round 2 was a second cold round or this mode's own round; if the mode line was changed after two cold rounds, the adversarial round did not run, and nothing is rerun."
 
 <!-- hitl:knob review-rounds -->
@@ -119,6 +143,8 @@ The round that runs follows the mode line as it reads now: with no round recorde
 every mode; with round 1 recorded, elaborate or complete → § 1E; simple → § 1.
 
 ## 1. Run the reviewer (cold)
+
+First run § 0's *Proof obligations* check.
 
 ```bash
 mkdir -p .claude/reviews
@@ -133,6 +159,8 @@ no summary of the spec, no hints, no mention of earlier rounds:
 followed by the hitl context block, verbatim.
 
 ## 1E. Round 2 — adversarial, and security in complete mode
+
+First run § 0's *Proof obligations* check.
 
 Only in elaborate or complete mode, with round 1 recorded. The output paths share one stamp;
 `ADV` is set in both modes, `SEC` and `FUP` only in complete mode:
@@ -183,7 +211,8 @@ If the agent failed or the file is missing or has no verdict row, write instead:
 
 and tell the human; they decide whether to rerun. A failed attempt does not consume a round:
 step 0 ignores a `failed` entry when counting, so a rerun carries the same round number.
-Do not continue to triage.
+Do not continue to triage. Print the kept refusal lines of the proof obligations check to the
+human with the failure.
 
 After § 1E in elaborate mode, append ` · round 2 (<YYYY-MM-DD>)` only if `<ADV>` exists and
 contains a `| Verdict |` row. Otherwise write
@@ -216,25 +245,45 @@ After § 1, read `<OUT>`. For every table finding and every "Also noticed" line,
   reviewer's brief.
 - **DECLINE: not worth it** — accurate but heavier than the whole change deserves.
 
+The refusal lines kept from § 0's *Proof obligations* check enter the table too: one row per
+refusal line, 🔴 MISSING, Location `§Proof obligations`, the line's reason as the finding
+(where the table has a `Lens` column, its value is `script`). A reviewer finding that says the
+same is merged into that row. Its verdict is APPLY or YOUR CALL, never a DECLINE. APPLY when
+one sensible edit fixes it (a heading out of form, an id to renumber); YOUR CALL otherwise, and
+the human answers in one of two ways: fix the obligation now, or replace the section with
+`None beyond the tests.` and one sentence saying why. A refusal line that names another spec
+on the branch — one of the other `docs/superpowers/specs/*-design.md` files passed to the
+script, such as a leftover spec without the section — is a row on that file, not on `$SPEC`:
+its Location is `<that spec's path> §Proof obligations`, and its verdict is APPLY there (fix
+that spec in the same fold, in the same commit) or YOUR CALL when no one edit fixes it, as for
+any other row. It is never out of the call and never a DECLINE: every spec on the branch is
+part of the set the script reads, and ids are unique across all of them.
+
 Present the triage as one table (`# · Sev · Type · Finding · Verdict`) first, then walk the
 YOUR CALL items one at a time. Judge each finding on accuracy, scope, altitude and
 proportionality; the reviewer is built to return findings and will wander.
 
-After § 1E in complete mode, triage `<ADV>`, `<SEC>` and `<FUP>` as one list. The table
+After § 1E in complete mode, triage `<ADV>`, `<SEC>` and `<FUP>` as one list; the refusal
+rows of the proof obligations check, from § 1E's run, join that list as above. The table
 gains a `Lens` column (`# · Sev · Type · Lens · Finding · Verdict`), whose value is
 `adversarial`, `security` or `chained` (the follow-up). The same problem raised from two
 lenses is one row naming both.
 
-After § 1E in elaborate mode, triage `<ADV>` alone. In elaborate mode the table has no `Lens` column.
+After § 1E in elaborate mode, triage `<ADV>` alone — the only review file; the refusal rows of the proof obligations check, from § 1E's run, join its table as above. In elaborate mode the table has no `Lens` column.
 
 ## 4. Fold in and record
 
 Apply every APPLY and every YOUR CALL answered with a change. Write every decline into the
 spec's `## Decisions and declined alternatives` section (create it if absent), one line
-each, so a re-raise is a fast no. Commit:
+each, so a re-raise is a fast no.
+
+Before the commit, run § 0's *Proof obligations* check again. While it still refuses, the
+remaining lines are the same question, asked again on the spot, not a new round. Commit only
+when the script exits 0. The commit stages `$SPEC` and every other spec file the fold edited (a
+refusal row on another spec on the branch, see § 3), so the branch as committed passes the check.
 
 ```bash
-git add "$SPEC" && git commit -m "docs(spec): fold in spec review round <N+1>"
+git add "$SPEC" <every other spec file the fold edited> && git commit -m "docs(spec): fold in spec review round <N+1>"
 ```
 
 ## 5. Round rule
@@ -253,4 +302,5 @@ Elaborate and complete mode replace the rule above. Round 2 always runs in elabo
 ## 6. Hand back
 
 End with: the rounds run, the counts folded in and declined, any forwarded items, and
-"Spec ready for your approval — say go and I will invoke the writing-plans skill." Then stop.
+"Spec ready for your approval — say go and I will invoke the writing-plans skill." — only
+after the proof obligations check's last run exited 0. Then stop.

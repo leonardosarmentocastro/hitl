@@ -68,6 +68,7 @@ apart.
             ─▶ slice plans ─▶ /review-plan                 slice-reviewer (cold, vs plan)
                                (cold reviewer,             fixer        (applies findings)
                                 ≤2 rounds)                 (elaborate, complete: + a second review)
+                                                           evidence     (measures what the spec asked to see)
                                                            PR ─▶ parent branch
             ─▶ handover document ─────────────────────▶  draft umbrella PR ─▶ YOU REVIEW
 ```
@@ -86,7 +87,8 @@ apart.
    implementation.
 5. **A fresh session implements the stack.** For each slice, an implementer agent works
    test-first, a cold slice reviewer compares the diff with the plan, a fixer applies the
-   accepted findings, and a PR opens against the previous slice.
+   accepted findings, an evidence agent that saw none of that measures what the spec asked to
+   be shown, and a PR opens against the previous slice.
 6. **You review small PRs, then one umbrella PR.** Nothing merges without you.
 
 Every review loop is capped: **one round is too few, two is good, three is too many.** The
@@ -157,6 +159,86 @@ session:
 
 Run it in a fresh session, go do something else, and come back to a stack of draft PRs.
 
+## Evidence in the pull request
+
+Some things you would otherwise check by hand before merging — a screen against its design, a
+command run in a clean project. A spec lists them as **proof obligations**: what must be true,
+what it is compared against, and how to measure it. Each one is proved by exactly one slice.
+
+When that slice is finished, an independent agent — one that wrote none of the code and saw
+none of the review — measures every obligation on the final code. The slice PR shows the
+result as a table under `## Evidence`, and every row still failing comes first, with its
+reason, under `## Needs you`. A fix-up that changes the slice's code measures it again, and
+the umbrella PR sums up every obligation of the feature in one table.
+
+hitl ships no kinds of evidence. A repository writes its own under `## Evidence kinds` in
+`AGENTS.md` (in project memory where hitl is not installed), and an obligation names one so it
+does not have to repeat the method.
+
+Two kinds as a repository would write them, and one obligation using each:
+
+```markdown
+## Evidence kinds
+
+### figma-match
+
+- **Method:** Start the app with `pnpm dev`. Open the screen the Reference names. Take a
+  full-page screenshot at 1440×900 on the slice's parent ("before") and on the slice
+  ("after"). Read the design frame the Reference links; for every text, button and input in
+  it, record font size, font weight, colour, height, padding and gap, and read the same
+  properties from the rendered element's computed styles. One row per element and property.
+- **Pass rule:** A row passes when the measured value equals the frame's value exactly —
+  lengths in px, colours as hex.
+- **Artefact:** The before and after screenshots side by side, then the table of expected
+  against measured values.
+- **Tools:** command: pnpm, tool: mcp__figma__*, tool: mcp__playwright__*
+- **Applies when:** any change to a screen that has a design frame.
+- **Touches:** next-env.d.ts
+
+### skill-scenario
+
+- **Method:** Copy the sandbox the Reference names into a new temporary directory. In it, run
+  `claude -p "<the prompt in the Reference>" --plugin-dir <this repository>` — a fresh
+  session that has seen nothing of this one. Then compare the directory with the end state
+  the Reference lists, one row per listed item.
+- **Pass rule:** A row passes when the item is exactly as listed. A session that ended in an
+  error fails every row, whatever the directory holds.
+- **Artefact:** One table row per listed item, and the session's last message as a text file.
+- **Tools:** command: claude, command: git
+- **Applies when:** any change to a skill, command or agent this plugin ships.
+```
+
+```markdown
+## Proof obligations
+
+### O1 — The Settings screen matches its design
+
+- **Kind:** figma-match
+- **Claim:** Every element of the Settings screen has the size, spacing, type and colour of
+  its design frame.
+- **Reference:** https://www.figma.com/design/<file>/<name>?node-id=<frame> — the screen is
+  `/settings`, signed in as the seeded demo user.
+
+### O2 — The export skill writes the report in an empty project
+
+- **Kind:** skill-scenario
+- **Claim:** Run in a project that has never used it, `/export-report` leaves one report file
+  and changes nothing else.
+- **Reference:** Sandbox `fixtures/empty-project`. Prompt: `/export-report last-month`. End
+  state: `reports/last-month.md` exists; its first line is `# Report — last month`;
+  `git status --porcelain` lists that file and no other.
+```
+
+**Not yet observed.** Two things to watch on the first pull request that carries an image, on
+each host you use: whether an image linked at its commit shows inline in the description of a
+private repository, and whether its URL still answers after the slice is merged, after its
+branch is deleted, and after a restack. Where the image does not show, its caption is still
+the link; how long a host keeps a commit is not something hitl controls. One known gap, not
+something to watch for: when the feature branch is rebased on the base branch, the evidence
+commits of the slices already merged into it get new ids, and no step re-links those slice
+PR bodies — their links keep naming the old commits, readable only as long as the host keeps
+them.
+
 ## What lands in your repository
 
 With `/hitl:init`, hitl is **installer-only**. Nothing runs from the plugin: your
@@ -166,11 +248,11 @@ uninstall the plugin and the workflow keeps working.
 | Path | What it is |
 |---|---|
 | `.hitl/HITL.md` | The workflow rules, written for agents and humans alike |
-| `.claude/agents/` | `spec-reviewer`, `plan-reviewer`, `slice-reviewer`, `implementer`, `fixer`, `handover`, `adversarial-reviewer`, `security-reviewer` |
+| `.claude/agents/` | `spec-reviewer`, `plan-reviewer`, `slice-reviewer`, `implementer`, `fixer`, `handover`, `adversarial-reviewer`, `security-reviewer`, `evidence` |
 | `.claude/commands/` | `/review-spec`, `/review-plan`, `/review-slice`, `/handover`, `/implement-stack`, `/umbrella-pr` |
 | `.claude/hooks/` + `settings.json` | The Stop hook that blocks the turn while a spec or plan is unreviewed |
 | `.hitl/review-context.md` | What reviewers should know about *your* repo |
-| `scripts/hitl/` | A small PR shim (swappable code-host backend) and the wipe builder |
+| `scripts/hitl/` | A small PR shim (swappable code-host backend), the wipe builder and the evidence script |
 | `.hitl/manifest.json` | Install record (version, choices, file hashes), used only by `/hitl:diff` and `/hitl:help` |
 
 Specs and plans live under `docs/superpowers/` only while a feature is in progress: they

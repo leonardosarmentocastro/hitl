@@ -285,6 +285,7 @@ describe("context.mjs --format brief", () => {
     node(SESSION, ["start", "--worktree", wt, "--topic", "thing", "--base", "origin/develop"]);
     fact(r, "gates", "gates", "- `pnpm test`\n- `pnpm format:check`\n");
     fact(r, "screenshots", "pr-section", "Add before/after screenshots.\n");
+    fact(r, "figma-match", "evidence-kind", "- **Method:** m\n");
     const b = brief(wt);
     expect(b.status).toBe(0);
     expect(b.stdout).toBe(
@@ -293,6 +294,7 @@ describe("context.mjs --format brief", () => {
         `Plugin root: ${ROOT}`,
         `Doctrine: ${join(ROOT, "doctrine/HITL.md")}`,
         `PR shim: ${join(ROOT, "runtime/pr/pr.sh")}`,
+        `Memory: ${context(r).out.memoryDir}`,
         "Host: github",
         "Base: develop",
         `Worktree: ${wt}`,
@@ -300,6 +302,8 @@ describe("context.mjs --format brief", () => {
         "- `pnpm test`",
         "- `pnpm format:check`",
         "Project memory — this project's conventions, recorded by its user:",
+        "### figma-match (evidence-kind)",
+        "- **Method:** m",
         "### screenshots (pr-section)",
         "Add before/after screenshots.",
         "",

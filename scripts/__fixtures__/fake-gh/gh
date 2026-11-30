@@ -43,6 +43,10 @@ if [ "$mode" = store ]; then
   pick='(if ($t | test("^[0-9]+$")) then [.[] | select(.number == ($t | tonumber))]
          else [.[] | select(.headRefName == $t)] end) | last'
   case "$sub" in
+    "repo view")
+      echo "https://github.com/o/r"
+      exit 0
+      ;;
     "pr list")
       jq -c --arg s "$state" \
         "[.[] | select(\$s == \"all\" or (.state | ascii_downcase) == \$s)] | $jqexpr" "$db"
@@ -96,6 +100,9 @@ base=feat/x
 record='{"number":12,"ref":"#12","url":"https://github.com/o/r/pull/12","head":"feat/x-slice-1-api","base":"'"$base"'","state":"open","draft":true,"title":"Slice 1: api","body":"Plan: docs/superpowers/plans/p.md","head_sha":"abc1234"}'
 
 case "$sub" in
+  "repo view")
+    echo "https://github.com/o/r"
+    ;;
   "pr create")
     if [ "$mode" = exists ]; then
       echo 'a pull request for branch "feat/x-slice-1-api" into branch "feat/x" already exists:' >&2

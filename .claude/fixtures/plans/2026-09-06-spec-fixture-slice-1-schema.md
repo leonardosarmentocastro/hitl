@@ -1,6 +1,7 @@
 # Expense tags — slice 1: schema (FIXTURE)
 
 **Owns:** the `tags` column on expenses.
+**Proves:** none
 
 **Goal:** Add a `tags text[]` column with a migration.
 

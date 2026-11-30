@@ -1,0 +1,25 @@
+{
+  "obligations": [
+    {
+      "id": "O1",
+      "spec": "fixture",
+      "plan": "fixture",
+      "heading": "The word counter counts words",
+      "kind": null,
+      "claim": "count.sh prints the number of words in its argument.",
+      "reference": "\"a b c\" has 3 words; \"one\" has 1; \"a  b\" (two spaces) has 2.",
+      "method": "From the repository root run sh .claude/fixtures/evidence/count.sh \"<input>\" for each of the three inputs of the Reference, in that order, with the labels \"three words\", \"one word\" and \"two spaces\". Save the three outputs, one per line, as o1-run.txt.",
+      "passRule": "A row passes when the printed number equals the Reference's.",
+      "artefact": "The table and o1-run.txt.",
+      "tools": [
+        {
+          "type": "command",
+          "name": "sh"
+        }
+      ],
+      "touches": []
+    }
+  ],
+  "missingCommands": [],
+  "sessionTools": []
+}

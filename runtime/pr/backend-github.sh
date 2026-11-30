@@ -80,3 +80,14 @@ backend_retarget() {
   gh_or_2 pr edit "$1" --base "$2" >/dev/null
   gh_or_2 pr view "$1" --json "$RECORD_FIELDS" --jq "$RECORD_JQ"
 }
+
+# The raw link prefix of a file at a commit, in the repository the slice is pushed to: the
+# origin remote's, never gh's default repository (in a fork, that is the upstream, which does
+# not have the commit). `url=$(...)` on its own line, so a failing gh exits the shim with its
+# code instead of being swallowed inside printf's arguments.
+backend_blob_url() {
+  local origin url
+  origin=$(git remote get-url --push origin) || { echo "pr.sh: blob-url needs an origin remote" >&2; exit 2; }
+  url=$(gh_or_2 repo view "$origin" --json url --jq .url)
+  printf '%s/raw/%s/\n' "$url" "$1"
+}

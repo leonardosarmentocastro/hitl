@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // hitl PR shim — GitLab backend, run by backend.sh as `node gitlab.mjs <verb> <args…>` with the
 // arguments pr.sh passes to backend_<verb>. Talks to GitLab's REST API with Node's built-in
-// fetch; zero dependencies. Prints one JSON document on stdout; exit 2 with a message on stderr
-// on any failure. The token goes only in the PRIVATE-TOKEN header, only to the API base the
+// fetch; zero dependencies. Prints one JSON document on stdout (`blob-url`: one line of text, no
+// request, no token); exit 2 with a message on stderr on any failure. The token goes only in the PRIVATE-TOKEN header, only to the API base the
 // host rule resolved from the origin remote, and is never printed.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -33,6 +33,12 @@ function context(env) {
   if (!token) {
     fail("GITLAB_TOKEN is not set. Create a GitLab access token with the api scope and export it.");
   }
+  const { apiBase, project } = gitlabRemote(env);
+  return { apiBase, project, token };
+}
+
+/** The origin remote's { apiBase, project } when it is GitLab, or exit 2. Needs no token. */
+function gitlabRemote(env) {
   const resolved = resolveHost(originUrl(), env);
   if (resolved.host !== "gitlab") {
     const named = problemMessage(resolved.problem);
@@ -43,7 +49,7 @@ function context(env) {
         "web hostname needs an https remote.",
     );
   }
-  return { apiBase: resolved.apiBase, project: resolved.project, token };
+  return { apiBase: resolved.apiBase, project: resolved.project };
 }
 
 /**
@@ -239,6 +245,12 @@ const VERBS = { list, view, create, edit, comment, retarget };
 
 async function main(argv) {
   const [verb, ...args] = argv;
+  if (verb === "blob-url") {
+    // No request and no token: the link is built from the origin remote alone.
+    const { apiBase, project } = gitlabRemote(process.env);
+    process.stdout.write(`${apiBase}/${decodeURIComponent(project)}/-/raw/${args[0]}/\n`);
+    return;
+  }
   const run = VERBS[verb];
   if (!run) fail(`unknown verb: ${verb}`);
   const ctx = context(process.env);

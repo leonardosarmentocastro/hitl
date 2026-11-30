@@ -88,6 +88,7 @@ export function briefOf(ctx, pluginRoot) {
     `Plugin root: ${resolve(pluginRoot)}`,
     `Doctrine: ${ctx.doctrine}`,
     `PR shim: ${ctx.prShim}`,
+    `Memory: ${ctx.memoryDir}`,
     `Host: ${ctx.host}`,
     // An installed repository resolves no base.
     `Base: ${ctx.base ? ctx.base.branch : "none"}`,

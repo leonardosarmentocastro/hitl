@@ -136,3 +136,27 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "<absolute worktree path
 
 Then invoke the superpowers brainstorming skill with `$ARGUMENTS`, under the doctrine. The
 project memory facts are this project's conventions and context for the design.
+
+## The evidence pass
+
+Both modes run this section: step 7, and the `mode: "installed"` branch of step 2 — "this
+command's own steps end here" there means steps 3 to 7, not this section.
+
+The design conversation gains one phase: after the approach is chosen and before the spec is
+written, run the evidence pass, one question at a time:
+
+1. What would you check by hand before merging this?
+2. For each answer: compared against what?
+3. Which of this repository's kinds apply? (Every kind whose *Applies when* fits the feature
+   is proposed; the human keeps or drops each.)
+4. What must you see in the PR to stop checking by hand?
+
+The kinds are, in an installed repository, the `### <kind-name>` blocks under
+`## Evidence kinds` of its `AGENTS.md`; otherwise the `(evidence-kind)` facts in the hitl
+context block's project memory.
+
+The pass ends with the obligations played back to the human, then written into the spec's
+`## Proof obligations` section in the doctrine's five-part shape (§ Proof obligations). When
+the answers leave nothing to show, the section is `None beyond the tests.` and one sentence
+saying why. A kind the human describes during the pass falls under step 6 (*Remembering*)
+where hitl is not installed, and is theirs to add to `AGENTS.md` where it is.

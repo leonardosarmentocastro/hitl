@@ -36,3 +36,4 @@ backend_create() { hitl_load_backend && backend_create "$@"; }
 backend_edit() { hitl_load_backend && backend_edit "$@"; }
 backend_comment() { hitl_load_backend && backend_comment "$@"; }
 backend_retarget() { hitl_load_backend && backend_retarget "$@"; }
+backend_blob_url() { hitl_load_backend && backend_blob_url "$@"; }

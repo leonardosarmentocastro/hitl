@@ -56,6 +56,7 @@ const AGENTS = [
   "handover",
   "adversarial-reviewer",
   "security-reviewer",
+  "evidence",
 ];
 const COMMANDS = [
   "review-spec",
@@ -73,6 +74,8 @@ const FIXTURES = [
   "plans/2026-09-06-spec-fixture-slice-2-api.md",
   "slice/slice-fixture.patch",
   "slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
+  "evidence/objective.json",
+  "evidence/count.sh",
 ];
 
 /** The owned files for a set of choices. `template` is relative to templates/; null = composed. */
@@ -112,6 +115,7 @@ export function ownedFiles(choices) {
       executable: true,
     },
     { repoPath: "scripts/hitl/ticket.sh", template: "scripts/ticket.sh", executable: true },
+    { repoPath: "scripts/hitl/evidence.mjs", template: "scripts/evidence.mjs", executable: true },
     {
       repoPath: "scripts/hitl/backend.sh",
       template: `scripts/backends/${choices.provider}.sh`,
@@ -226,7 +230,7 @@ const MODE_MARKER = /^<!-- hitl:mode (installed|no-install|end) -->$/;
 const PREFIXED_COMMAND =
   /(?<![\w/.:-])\/(review-spec|review-plan|review-slice|handover|implement-stack|umbrella-pr)(?![\w/-])/g;
 const PREFIXED_AGENT =
-  /`(spec-reviewer|plan-reviewer|slice-reviewer|implementer|fixer|handover|adversarial-reviewer|security-reviewer)`/g;
+  /`(spec-reviewer|plan-reviewer|slice-reviewer|implementer|fixer|handover|adversarial-reviewer|security-reviewer|evidence)`/g;
 
 /**
  * Resolve `<!-- hitl:mode installed|no-install|end -->` blocks for one mode. Each marker sits
@@ -292,6 +296,7 @@ const PLUGIN_AGENTS = [
   "slice-reviewer",
   "adversarial-reviewer",
   "security-reviewer",
+  "evidence",
 ];
 const PLUGIN_COMMANDS = [
   "review-spec",
@@ -341,6 +346,7 @@ export function pluginFiles() {
       executable: true,
     },
     { pluginPath: "runtime/pr/host.mjs", template: "scripts/host.mjs", executable: false },
+    { pluginPath: "runtime/evidence.mjs", template: "scripts/evidence.mjs", executable: true },
     { pluginPath: "runtime/review-mode.sh", template: "scripts/review-mode.sh", executable: true },
     { pluginPath: "runtime/ticket.sh", template: "scripts/ticket.sh", executable: true },
     { pluginPath: "runtime/wipe-core.mjs", template: "scripts/wipe-core.mjs", executable: true },

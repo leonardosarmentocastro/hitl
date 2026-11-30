@@ -1,6 +1,7 @@
 # Expense tags — slice 2: API (FIXTURE)
 
 **Owns:** accepting `tags` on create/update and filtering the month list by `tag`.
+**Proves:** O1, O9
 
 **Goal:** The API reads and writes tags.
 

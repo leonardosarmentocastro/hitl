@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderAll, THIS_REPO_CHOICES } from "../../installer/lib.mjs";
+import { renderAll, renderPlugin, THIS_REPO_CHOICES } from "../../installer/lib.mjs";
 
 const ROOT = process.cwd();
 
@@ -20,7 +20,11 @@ describe("PR body TL;DR (installed render)", () => {
     expect(i("## TL;DR")).toBeGreaterThan(-1);
     expect(i("## Why")).toBeGreaterThan(i("## TL;DR"));
     expect(i("## Needs you")).toBeGreaterThan(i("## Why"));
-    expect(i("<details>")).toBeGreaterThan(i("## Needs you"));
+    expect(i("<!-- evidence -->")).toBeGreaterThan(i("## Needs you"));
+    expect(i("<!-- /evidence -->")).toBeGreaterThan(i("<!-- evidence -->"));
+    expect(i("<details>")).toBeGreaterThan(i("<!-- /evidence -->"));
+    expect(text).toContain("render --needs-you");
+    expect(text).toContain("never written by hand");
     expect(i("<summary>For agents — skip when reviewing</summary>")).toBeGreaterThan(
       i("<details>"),
     );
@@ -41,6 +45,9 @@ describe("PR body TL;DR (installed render)", () => {
     expect(slice).toContain("`## Needs you` block");
     // A fix-up posts a comment, not a body: its Needs-you lines open that comment.
     expect(text).toContain("The comment opens with a `## Needs you` block when there is one");
+    expect(text).toContain(
+      "Nothing else in the PR body is rewritten: only the text between the evidence markers and the evidence lines of `## Needs you`.",
+    );
   });
 
   it("the umbrella body is TL;DR bullets, Why and Slices — no Plan line, no Notes, no fold", () => {
@@ -60,7 +67,23 @@ describe("PR body TL;DR (installed render)", () => {
     expect(body).toContain("never one bullet per slice");
     const cmd = installed.get(".claude/commands/umbrella-pr.md")!.content;
     expect(cmd).toContain("everything under the handover document's `## Umbrella PR body` heading");
-    expect(cmd).toContain("`## TL;DR`, `## Why`, `## Slices` or `## Notes`");
+    expect(i("<!-- evidence -->")).toBeGreaterThan(i("<!-- /stack -->"));
+    expect(body).toContain(
+      "<!-- evidence -->\n## Evidence\n\n_No slice has measured its evidence yet._\n<!-- /evidence -->",
+    );
+    expect(agent).toContain("`**Proves:**` line other than `none`");
+    expect(cmd).toContain("`## TL;DR`, `## Why`, `## Slices`, `## Evidence` or `## Notes`");
+    expect(cmd).toContain("node scripts/hitl/evidence.mjs summary");
+    expect(cmd).toContain('--specs <every Spec(s): path> > "<tmp>/block.md"');
+    expect(cmd).toContain('mktemp -d "${TMPDIR:-/tmp}/hitl-umbrella.XXXXXX") && chmod 700');
+    expect(cmd).toContain('rm -rf "<tmp>"');
+    expect(cmd).toContain("node scripts/hitl/evidence.mjs splice");
+    expect(cmd).toContain(
+      "git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json",
+    );
+    expect(cmd).toContain("leave the evidence section exactly as it is");
+    const plugin = renderPlugin(ROOT).get("commands/umbrella-pr.md")!.content;
+    expect(plugin).toContain('node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" summary');
     expect(cmd).toContain("opens as it is");
     expect(cmd).not.toContain("everything from `Plan:`");
   });
@@ -76,6 +99,14 @@ describe("PR body TL;DR (installed render)", () => {
     expect(pr).toContain("The umbrella PR carries no `Plan:` line");
     expect(pr).not.toContain("**How**");
     expect(pr).not.toContain("human reviewers");
+    expect(pr).toContain("`## Evidence`");
+    expect(pr).toContain("TL;DR, Why, Needs you, Evidence, then the fold");
+    expect(pr).toContain("at its full length");
+    expect(pr).toContain("In a fix-up, the same lines open the comment the fix-up posts");
+    expect(pr).toContain("The umbrella PR shows `## Evidence`");
+    expect(doc).toContain(
+      "A fix-up that changes a slice's code measures that slice's evidence again",
+    );
     // What /hitl:customize may rewrite: from the line after an anchor to the next blank line
     // or the next anchor line.
     const ANCHOR = "<!-- hitl:knob pr-body-sections -->";
@@ -90,6 +121,7 @@ describe("PR body TL;DR (installed render)", () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toContain("`## TL;DR`");
     expect(blocks[1]).toContain("`## Review decisions`");
+    for (const b of blocks) expect(b).not.toContain("Evidence");
     for (const b of blocks)
       for (const fixed of [
         "Needs you",
