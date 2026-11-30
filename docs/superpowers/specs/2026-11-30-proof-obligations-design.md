@@ -1,6 +1,7 @@
 # Proof obligations — design
 
 **Status:** awaiting review.
+**Review mode:** complete
 
 ## Goal
 
