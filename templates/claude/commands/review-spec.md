@@ -330,10 +330,11 @@ each, so a re-raise is a fast no.
 
 Before the commit, run § 0's *Proof obligations* check again. While it still refuses, the
 remaining lines are the same question, asked again on the spot, not a new round. Commit only
-when the script exits 0.
+when the script exits 0. The commit stages `$SPEC` and every other spec file the fold edited (a
+refusal row on another spec on the branch, see § 3), so the branch as committed passes the check.
 
 ```bash
-git add "$SPEC" && git commit -m "docs(spec): fold in spec review round <N+1>"
+git add "$SPEC" <every other spec file the fold edited> && git commit -m "docs(spec): fold in spec review round <N+1>"
 ```
 
 ## 5. Round rule
