@@ -30,6 +30,13 @@
 //     execute bit; nothing is run) and the `tool:` names, both unique and sorted. Exit 0 also
 //     when a command is missing. A `Touches` path must be one repository-relative file outside
 //     the evidence folder. `list` refuses a malformed `Tools` entry the same way.
+//   render --results <results.json> --link-prefix <url prefix> [--objective <tools json>]
+//          [--feature <feature> --slice <N>] [--needs-you]
+//     Print the `## Evidence` block of a PR body, between the lines `<!-- evidence -->` and
+//     `<!-- /evidence -->`, from the evidence agent's results.json alone. Every value is set as
+//     inert text; every link is `<prefix>docs/superpowers/evidence/<feature>/slice-<N>/<path>`,
+//     from the file's own `feature` and `slice`. --objective also refuses what the agent may not
+//     deliver; --feature and --slice refuse a file that names another slice.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -107,6 +114,15 @@ const PROVES = "**Proves:**";
 const TOOLS_USAGE =
   "evidence: usage: evidence.mjs tools [--kinds-file <path> | --kinds-dir <dir>] --specs <spec>... --plans <plan>...";
 const EVIDENCE_ROOT = "docs/superpowers/evidence";
+const RENDER_USAGE =
+  "evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]";
+const OPEN_MARK = "<!-- evidence -->";
+const CLOSE_MARK = "<!-- /evidence -->";
+const MAX_ROWS = 40;
+const STATUSES = ["pass", "fail", "not-measured"];
+const MARKS = { pass: "✓", fail: "✗", "not-measured": "–" };
+const NOTE_PREFIX = "- Evidence: ";
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
 class UsageError extends Error {}
 
@@ -788,6 +804,251 @@ function tools(argv) {
   return { code: 0, out: `${JSON.stringify(out)}\n` };
 }
 
+/** A value set in a Markdown table cell as inert text: one line, no link, no image, no tag. */
+function escapeCell(text) {
+  return String(text)
+    .replace(/[\\|[\]]/g, (c) => `\\${c}`)
+    .replace(/</g, "&lt;")
+    .replace(/\r\n|\r|\n/g, " ");
+}
+
+/** The link to `path`, a file of the results' evidence folder, at the commit `prefix` names. */
+function artefactUrl(prefix, results, path) {
+  const folder = `${EVIDENCE_ROOT}/${results.feature}/slice-${results.slice}/`;
+  return `${prefix}${folder}${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/** Whether a text would open or close the evidence block, or start a heading, in a PR body. */
+const unsafeText = (text) =>
+  text.includes(OPEN_MARK) || text.includes(CLOSE_MARK) || /(^|[\r\n])[ \t]*#/.test(text);
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Read and validate a `results.json`: `{ results }` when it is whole, else one
+ * `evidence: <file>: <where>: <reason>` line per reason.
+ */
+function loadResults(path) {
+  if (!existsSync(path)) return { errors: [`evidence: ${path}: no such file`] };
+  let data;
+  try {
+    data = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    if (e instanceof SyntaxError) return { errors: [`evidence: ${path}: not valid JSON`] };
+    return { errors: [unreadable(path, e)] };
+  }
+  const errors = [];
+  const fail = (where, reason) => errors.push(`evidence: ${path}: ${where}: ${reason}`);
+  if (!isObject(data)) return { errors: [`evidence: ${path}: not a results object`] };
+  const keys = (obj, allowed, where) => {
+    for (const k of Object.keys(obj))
+      if (!allowed.includes(k)) fail(where === "" ? k : `${where}.${k}`, "unknown key");
+  };
+  const text = (value, where, { empty = true } = {}) => {
+    if (typeof value !== "string") {
+      fail(where, "must be a string");
+      return;
+    }
+    if (!empty && value === "") fail(where, "must not be empty");
+    else if (unsafeText(value)) fail(where, "holds an evidence marker or a line starting with '#'");
+  };
+  keys(data, ["version", "feature", "slice", "repair", "notes", "obligations"], "");
+  if (data.version !== 1) fail("version", "must be 1");
+  if (typeof data.feature !== "string" || !KEBAB.test(data.feature))
+    fail("feature", "must be kebab-case");
+  if (!Number.isInteger(data.slice) || data.slice < 1) fail("slice", "must be a positive integer");
+  if (typeof data.repair !== "boolean") fail("repair", "must be true or false");
+  if (!Array.isArray(data.notes) || !data.notes.every((n) => typeof n === "string"))
+    fail("notes", "must be an array of strings");
+  else
+    data.notes.forEach((n, i) => {
+      if (!n.startsWith(NOTE_PREFIX)) fail(`notes[${i}]`, `must start with '${NOTE_PREFIX}'`);
+      else text(n, `notes[${i}]`);
+    });
+  if (!Array.isArray(data.obligations)) fail("obligations", "must be an array");
+  else {
+    const seen = new Set();
+    data.obligations.forEach((o, i) => {
+      let at = `obligations[${i}]`;
+      if (!isObject(o)) {
+        fail(at, "must be an object");
+        return;
+      }
+      if (typeof o.id !== "string" || !/^O[1-9][0-9]*$/.test(o.id))
+        fail(`${at}.id`, "must be O<N>, <N> a positive integer without leading zeros");
+      else if (seen.has(o.id)) fail(`${at}.id`, `repeats '${o.id}'`);
+      else {
+        seen.add(o.id);
+        at = o.id;
+      }
+      keys(o, ["id", "heading", "artefacts", "rows"], at);
+      text(o.heading, `${at}: heading`, { empty: false });
+      if (!Array.isArray(o.artefacts)) fail(`${at}: artefacts`, "must be an array");
+      else
+        o.artefacts.forEach((a, k) => {
+          const w = `${at}: artefacts[${k}]`;
+          if (!isObject(a)) return fail(w, "must be an object");
+          keys(a, ["path", "caption"], w);
+          if (
+            typeof a.path !== "string" ||
+            a.path === "" ||
+            a.path.startsWith("/") ||
+            a.path.includes("\\") ||
+            a.path.split("/").includes("..")
+          )
+            fail(`${w}.path`, "must be a relative path inside the evidence folder");
+          text(a.caption, `${w}.caption`, { empty: false });
+        });
+      if (!Array.isArray(o.rows)) fail(`${at}: rows`, "must be an array");
+      else {
+        const labels = new Set();
+        o.rows.forEach((r, k) => {
+          const w = `${at}: rows[${k}]`;
+          if (!isObject(r)) return fail(w, "must be an object");
+          keys(r, ["label", "expected", "measured", "status", "reason"], w);
+          text(r.label, `${w}.label`, { empty: false });
+          if (typeof r.label === "string" && r.label !== "") {
+            if (labels.has(r.label)) fail(`${w}.label`, `repeats '${r.label}'`);
+            labels.add(r.label);
+          }
+          text(r.expected, `${w}.expected`);
+          text(r.measured, `${w}.measured`);
+          if (!STATUSES.includes(r.status))
+            fail(`${w}.status`, "must be pass, fail or not-measured");
+          text(r.reason, `${w}.reason`);
+        });
+      }
+    });
+  }
+  return errors.length > 0 ? { errors } : { results: data, errors };
+}
+
+/** What only the orchestrator writes, and the obligations, checked against a frozen objective. */
+function checkObjective(path, results, objectivePath) {
+  if (!existsSync(objectivePath)) return [`evidence: ${objectivePath}: no such file`];
+  let objective;
+  try {
+    objective = JSON.parse(readFileSync(objectivePath, "utf8"));
+  } catch {
+    return [`evidence: ${objectivePath}: not valid JSON`];
+  }
+  if (!isObject(objective) || !Array.isArray(objective.obligations))
+    return [`evidence: ${objectivePath}: not an objective — no 'obligations' array`];
+  const errors = [];
+  const fail = (where, reason) => errors.push(`evidence: ${path}: ${where}: ${reason}`);
+  const wanted = objective.obligations.map((o) => o.id);
+  const got = results.obligations.map((o) => o.id);
+  for (const id of wanted) if (!got.includes(id)) fail(id, "in the objective, not in the results");
+  for (const o of results.obligations) {
+    if (!wanted.includes(o.id)) fail(o.id, "not in the objective");
+    if (o.rows.length === 0) fail(o.id, "no rows");
+    o.rows.forEach((r, k) => {
+      if (r.reason !== "") fail(`${o.id}: rows[${k}].reason`, "only the orchestrator writes this");
+    });
+  }
+  if (results.repair) fail("repair", "only the orchestrator writes this");
+  if (results.notes.length > 0) fail("notes", "only the orchestrator writes this");
+  return errors;
+}
+
+/** The `## Evidence` block of a PR body, markers included, rendered from `results`. */
+function evidenceBlock(results, prefix) {
+  const out = [OPEN_MARK, "## Evidence", ""];
+  const url = (p) => artefactUrl(prefix, results, p);
+  const table = (rows) => [
+    "| | Expected | Measured | |",
+    "|---|---|---|---|",
+    ...rows.map(
+      (r) =>
+        `| ${escapeCell(r.label)} | ${escapeCell(r.expected)} | ${escapeCell(r.measured)} | ${MARKS[r.status]} |`,
+    ),
+  ];
+  for (const o of results.obligations) {
+    const heading = `### ${o.id} — ${escapeCell(o.heading)}`;
+    if (o.rows.length === 0) {
+      out.push(`${heading} · not measured — the evidence run produced nothing usable`, "");
+      continue;
+    }
+    const passing = o.rows.filter((r) => r.status === "pass").length;
+    out.push(`${heading} · ${passing} of ${o.rows.length} rows pass`, "");
+    const images = o.artefacts.filter((a) => IMAGE.test(a.path));
+    const others = o.artefacts.filter((a) => !IMAGE.test(a.path));
+    if (images.length > 0) {
+      const cell = (a) => {
+        const c = escapeCell(a.caption);
+        return `[![${c}](${url(a.path)})](${url(a.path)})`;
+      };
+      out.push(
+        `| ${images.map((a) => escapeCell(a.caption)).join(" | ")} |`,
+        `|${images.map(() => "---|").join("")}`,
+        `| ${images.map(cell).join(" | ")} |`,
+        "",
+      );
+    }
+    if (others.length > 0)
+      out.push(...others.map((a) => `- [${escapeCell(a.caption)}](${url(a.path)})`), "");
+    if (o.rows.length <= MAX_ROWS) out.push(...table(o.rows), "");
+    else {
+      const shown = o.rows.filter((r) => r.status !== "pass");
+      if (shown.length > 0) out.push(...table(shown), "");
+      out.push(`All ${o.rows.length} rows: [results.json](${url("results.json")})`, "");
+    }
+  }
+  if (results.repair) out.push("One repair pass ran after review.");
+  out.push(CLOSE_MARK);
+  return `${out.join("\n")}\n`;
+}
+
+function render(argv) {
+  let args;
+  try {
+    args = readArgs(argv, {
+      single: ["results", "link-prefix", "objective", "feature", "slice"],
+      lists: [],
+      flags: ["needs-you"],
+    });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [RENDER_USAGE] };
+    throw e;
+  }
+  const one = (name) => args.single[name] ?? [];
+  const bad = ["results", "link-prefix", "objective", "feature", "slice"].some(
+    (n) => one(n).length > 1,
+  );
+  if (
+    bad ||
+    args.positional.length > 0 ||
+    one("results").length === 0 ||
+    one("link-prefix").length === 0 ||
+    one("feature").length !== one("slice").length
+  )
+    return { code: 2, err: [RENDER_USAGE] };
+  const path = one("results")[0];
+  const prefix = one("link-prefix")[0];
+  const errors = [];
+  if (!prefix.endsWith("/")) errors.push("evidence: --link-prefix: must end with '/'");
+  const { results, errors: loadErrors } = loadResults(path);
+  errors.push(...loadErrors);
+  if (results) {
+    if (one("objective").length === 1)
+      errors.push(...checkObjective(path, results, one("objective")[0]));
+    if (one("feature").length === 1) {
+      const feature = one("feature")[0];
+      const slice = one("slice")[0];
+      if (results.feature !== feature)
+        errors.push(
+          `evidence: ${path}: feature: is '${results.feature}', the slice being measured is '${feature}'`,
+        );
+      if (String(results.slice) !== slice)
+        errors.push(
+          `evidence: ${path}: slice: is ${results.slice}, the slice being measured is ${slice}`,
+        );
+    }
+  }
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: evidenceBlock(results, prefix) };
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   const result =
@@ -797,12 +1058,14 @@ function main(argv) {
         ? checkCommand(rest)
         : sub === "tools"
           ? tools(rest)
-          : {
-              code: 2,
-              err: [
-                `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-              ],
-            };
+          : sub === "render"
+            ? render(rest)
+            : {
+                code: 2,
+                err: [
+                  `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                ],
+              };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
