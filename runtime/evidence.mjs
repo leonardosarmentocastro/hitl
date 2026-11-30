@@ -23,6 +23,13 @@
 //     spec is in the "none" form. "No plan proves it" waits until every plan's line was read: it
 //     is held back while a plan is missing, unreadable or refused. A plan given twice, under any
 //     spelling, is read once.
+//   tools [--kinds-file <path> | --kinds-dir <dir>] --specs <spec>... --plans <plan>...
+//     Print one JSON document `{ obligations, missingCommands, sessionTools }`: every obligation
+//     the plans prove, by id number, its kind applied, `tools` parsed into `{ type, name }`
+//     entries and `touches` into paths; the `command:` names not on the PATH (a file with an
+//     execute bit; nothing is run) and the `tool:` names, both unique and sorted. Exit 0 also
+//     when a command is missing. A `Touches` path must be one repository-relative file outside
+//     the evidence folder. `list` refuses a malformed `Tools` entry the same way.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -71,9 +78,15 @@
 //   evidence: O<N>: proved by more than one plan — <plan>, <plan>
 //   check prints a spec's refusal lines first, then each plan's in argument order, then the
 //   obligations' by id number; while a spec is refused it judges no assignment.
+//   evidence: usage: evidence.mjs tools [--kinds-file <path> | --kinds-dir <dir>] --specs <spec>... --plans <plan>...
+//   evidence: <spec>: O<N>: Tools: '<entry>' is neither 'command: <name>' nor 'tool: <name>'
+//   evidence: <spec>: O<N>: Tools: '<entry>' — '*' is allowed only as the last character, after at least one other
+//   evidence: <spec>: O<N>: Tools: '<entry>' is not a bare program name
+//   evidence: <spec>: O<N>: Touches: '<path>' must be a repository-relative file outside the evidence folder
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const SECTION = "## Proof obligations";
@@ -91,6 +104,9 @@ const LIST_USAGE =
   "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
 const CHECK_USAGE = "evidence: usage: evidence.mjs check --specs <spec>... --plans <plan>...";
 const PROVES = "**Proves:**";
+const TOOLS_USAGE =
+  "evidence: usage: evidence.mjs tools [--kinds-file <path> | --kinds-dir <dir>] --specs <spec>... --plans <plan>...";
+const EVIDENCE_ROOT = "docs/superpowers/evidence";
 
 class UsageError extends Error {}
 
@@ -425,7 +441,84 @@ function resolveAll(specs, opts) {
       touches,
     });
   }
-  return { obligations, errors };
+  return { obligations, ids: read.ids, errors };
+}
+
+/**
+ * The entries of a `Tools` part, `command: <name>` or `tool: <name>`, comma separated, in the
+ * order written without duplicates, and one reason per entry that is neither. A `*` is allowed
+ * only as the last character of a `tool:` name, after at least one other; a `command:` name is
+ * a bare program name (no `/`, no whitespace, no `*`).
+ */
+function parseTools(text) {
+  const tools = [];
+  const errors = [];
+  if (text.trim() === "") return { tools, errors };
+  for (const raw of text.split(",")) {
+    const entry = raw.trim();
+    const m = entry.match(/^(command|tool): (\S.*)$/);
+    if (!m) {
+      errors.push(`'${entry}' is neither 'command: <name>' nor 'tool: <name>'`);
+      continue;
+    }
+    const [, type, name] = m;
+    if (type === "tool" && name.includes("*") && !/^[^*]+\*$/.test(name)) {
+      errors.push(
+        `'${entry}' — '*' is allowed only as the last character, after at least one other`,
+      );
+      continue;
+    }
+    if (type === "command" && /[\s/*]/.test(name)) {
+      errors.push(`'${entry}' is not a bare program name`);
+      continue;
+    }
+    if (!tools.some((t) => t.type === type && t.name === name)) tools.push({ type, name });
+  }
+  return { tools, errors };
+}
+
+/** Whether a file with an execute bit named `name` is in a directory of `pathEnv`. Runs nothing. */
+function onPath(name, pathEnv) {
+  for (const dir of (pathEnv ?? "").split(":")) {
+    if (dir === "") continue;
+    try {
+      const st = statSync(join(dir, name));
+      if (st.isFile() && (st.mode & 0o111) !== 0) return true;
+    } catch {
+      // not in this directory
+    }
+  }
+  return false;
+}
+
+/** The paths of a `Touches` part, comma separated; an empty part is no path. */
+function touchesOf(text) {
+  return text.trim() === "" ? [] : text.split(",").map((p) => p.trim());
+}
+
+/** Whether `path` names a directory in HEAD of the repository around the current directory. */
+function treeInHead(path) {
+  const r = spawnSync("git", ["cat-file", "-t", `HEAD:./${path}`], { encoding: "utf8" });
+  return r.status === 0 && r.stdout.trim() === "tree";
+}
+
+/**
+ * The paths that are not one repository-relative file outside `folder`: empty, absolute, `.`,
+ * a `.` or `..` segment (or an empty one), a backslash, a directory (on disk under the current
+ * directory or in HEAD), the folder itself or a path inside it.
+ */
+function badTouches(paths, folder) {
+  return paths.filter((p) => {
+    if (p === "" || p.startsWith("/") || p.includes("\\")) return true;
+    if (p.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return true;
+    if (folder !== null && (p === folder || p.startsWith(`${folder}/`))) return true;
+    try {
+      if (statSync(p).isDirectory()) return true;
+    } catch {
+      // not on disk
+    }
+    return treeInHead(p);
+  });
 }
 
 /**
@@ -476,6 +569,10 @@ function list(argv) {
     kindsFile: files[0],
     kindsDir: dirs[0],
   });
+  for (const o of obligations)
+    errors.push(
+      ...parseTools(o.tools).errors.map((e) => `evidence: ${o.spec}: ${o.id}: Tools: ${e}`),
+    );
   if (errors.length > 0) return { code: 2, err: errors };
   if (obligations.length === 0) return { code: 0, out: "none\n" };
   return {
@@ -608,6 +705,89 @@ function checkCommand(argv) {
   return { code: 0, out: lines.map((l) => `${l}\n`).join("") };
 }
 
+/**
+ * The objective of the given plans: every obligation they prove, kinds resolved, `Tools` parsed,
+ * the commands that are not on the PATH and the session tools to look up.
+ */
+function tools(argv) {
+  let args;
+  try {
+    args = readArgs(argv, {
+      single: ["kinds-file", "kinds-dir"],
+      lists: ["specs", "plans"],
+      flags: [],
+    });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [TOOLS_USAGE] };
+    throw e;
+  }
+  const files = args.single["kinds-file"] ?? [];
+  const dirs = args.single["kinds-dir"] ?? [];
+  const specs = args.lists.specs ?? [];
+  const plans = args.lists.plans ?? [];
+  if (args.positional.length > 0 || specs.length === 0 || plans.length === 0)
+    return { code: 2, err: [TOOLS_USAGE] };
+  if (files.length + dirs.length > 1) return { code: 2, err: [TOOLS_USAGE] };
+  const resolved = resolveAll(specs, { kindsFile: files[0], kindsDir: dirs[0] });
+  const errors = [...resolved.errors];
+  const byId = new Map();
+  for (const o of resolved.obligations) {
+    const parsed = parseTools(o.tools);
+    errors.push(...parsed.errors.map((e) => `evidence: ${o.spec}: ${o.id}: Tools: ${e}`));
+    const touches = touchesOf(o.touches);
+    for (const bad of badTouches(touches, EVIDENCE_ROOT))
+      errors.push(
+        `evidence: ${o.spec}: ${o.id}: Touches: '${bad}' must be a repository-relative file outside the evidence folder`,
+      );
+    byId.set(o.id, { ...o, tools: parsed.tools, touches });
+  }
+  const everySpecNone = resolved.obligations.length === 0 && resolved.errors.length === 0;
+  const declared = new Set(resolved.ids);
+  const proven = [];
+  for (const planPath of once(plans)) {
+    const proves = planProves(planPath, everySpecNone);
+    errors.push(...proves.errors);
+    for (const id of proves.ids) {
+      if (!declared.has(id))
+        errors.push(`evidence: ${planPath}: proves ${id}, which no spec declares`);
+      else proven.push({ id, plan: planPath });
+    }
+  }
+  if (errors.length > 0) return { code: 2, err: errors };
+  const obligations = proven
+    .filter(({ id }) => byId.has(id))
+    .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))
+    .map(({ id, plan }) => {
+      const o = byId.get(id);
+      return {
+        id,
+        spec: o.spec,
+        plan,
+        heading: o.heading,
+        kind: o.kind,
+        claim: o.claim,
+        reference: o.reference,
+        method: o.method,
+        passRule: o.passRule,
+        artefact: o.artefact,
+        tools: o.tools,
+        touches: o.touches,
+      };
+    });
+  const sorted = (xs) => [...new Set(xs)].sort();
+  const all = obligations.flatMap((o) => o.tools);
+  const out = {
+    obligations,
+    missingCommands: sorted(
+      all
+        .filter((t) => t.type === "command" && !onPath(t.name, process.env.PATH))
+        .map((t) => t.name),
+    ),
+    sessionTools: sorted(all.filter((t) => t.type === "tool").map((t) => t.name)),
+  };
+  return { code: 0, out: `${JSON.stringify(out)}\n` };
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   const result =
@@ -615,12 +795,14 @@ function main(argv) {
       ? list(rest)
       : sub === "check"
         ? checkCommand(rest)
-        : {
-            code: 2,
-            err: [
-              `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-            ],
-          };
+        : sub === "tools"
+          ? tools(rest)
+          : {
+              code: 2,
+              err: [
+                `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+              ],
+            };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
