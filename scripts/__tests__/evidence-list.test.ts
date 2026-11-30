@@ -115,6 +115,15 @@ describe("evidence list — the section", () => {
     );
   });
 
+  it("refuses a spec path or a kinds file that cannot be read, as one reason each", () => {
+    const dir = mkdtempSync(join(tmpdir(), "unreadable-"));
+    expectRefused(list(dir), `evidence: ${dir}: cannot be read (EISDIR)`);
+    expectRefused(
+      list("--kinds-file", dir, spec(NONE)),
+      `evidence: ${dir}: cannot be read (EISDIR)`,
+    );
+  });
+
   it("names a missing file and still reports the other specs' reasons", () => {
     const p = spec("## Design\n\nd");
     expectRefused(
@@ -193,6 +202,37 @@ describe("evidence list — obligations", () => {
     );
     expectOk(list(p), "O1\t-\tT\nO2\t-\tU\n");
     expectOk(list(spec(`## Design\n\n${fence}\n${NONE}`)), "none\n");
+  });
+
+  it("refuses a fence still open at the end of the section, unclosed or nested", () => {
+    const unclosed = spec(section(ob("O1", "T", FULL), "```\nquoted\n", ob("O2", "U", FULL)));
+    const nested = spec(
+      section(ob("O1", "T", FULL), "````md\n```sh\ninner\n````\n", ob("O2", "U", FULL)),
+    );
+    for (const p of [unclosed, nested])
+      expectRefused(
+        list(p),
+        `evidence: ${p}: a fenced block in '## Proof obligations' is still open at the end of the section — close it, or use a different fence for a block quoted inside another`,
+      );
+  });
+
+  it("prints each obligation's reasons together: unknown parts, parts written twice, missing parts", () => {
+    const p = spec(
+      section(
+        ob("O1", "T", { Claim: "c", Bogus: "x" }) + "- **Claim:** again\n",
+        ob("O2", "U", { ...FULL, Other: "y" }),
+      ),
+    );
+    expectRefused(
+      list(p),
+      "evidence: O1: unknown part 'Bogus'",
+      "evidence: O1: part 'Claim' written twice",
+      "evidence: O1: missing part 'Reference'",
+      "evidence: O1: missing part 'Method'",
+      "evidence: O1: missing part 'Pass rule'",
+      "evidence: O1: missing part 'Artefact'",
+      "evidence: O2: unknown part 'Other'",
+    );
   });
 
   it("refuses the none form beside an obligation", () => {
