@@ -101,8 +101,17 @@ export function createGitlab({ apiBase, project, token }) {
         status,
         created_at,
       })),
+    // The token's own user. `api` is project-scoped; `/projects/../user` is `/api/v4/user`.
+    getUser: async () => {
+      const { json } = await api({ ...ctx, project: ".." }, "GET", "/user");
+      return { id: json?.id ?? null };
+    },
     listNotes: async (iid) =>
-      (await paged(ctx, `${mr(iid)}/notes`, {})).map(({ id, body }) => ({ id, body })),
+      (await paged(ctx, `${mr(iid)}/notes`, {})).map(({ id, body, author }) => ({
+        id,
+        body,
+        authorId: author?.id ?? null,
+      })),
     createNote: async (iid, body) => {
       const { json } = await api(ctx, "POST", `${mr(iid)}/notes`, { body: { body } });
       return { id: json.id };

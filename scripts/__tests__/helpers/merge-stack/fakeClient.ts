@@ -35,7 +35,9 @@ export type FakeWorld = {
   protectedBranches?: { name: string; allowForcePush: boolean }[];
   /** null: the token cannot read the setting (GitLab's 403). */
   projectApprovals?: { resetOnPush: boolean } | null;
-  notes?: Record<number, { id: number; body: string }[]>;
+  notes?: Record<number, { id: number; body: string; authorId?: number | null }[]>;
+  /** The token's own user id (GET /user); default 1. Notes the client creates are its. */
+  userId?: number;
   bare?: string;
   /** Oldest first; listMrPipelines answers newest first, as GitLab does. */
   pipelines?: Record<number, FakePipeline[]>;
@@ -216,15 +218,23 @@ export function fakeClient(world: FakeWorld) {
       log("getProjectApprovals");
       return world.projectApprovals === undefined ? { resetOnPush: false } : world.projectApprovals;
     },
+    async getUser() {
+      log("getUser");
+      return { id: world.userId ?? 1 };
+    },
     async listNotes(iid: number) {
       log("listNotes", iid);
-      return world.notes?.[iid] ?? [];
+      return (world.notes?.[iid] ?? []).map((n) => ({
+        id: n.id,
+        body: n.body,
+        authorId: n.authorId === undefined ? (world.userId ?? 1) : n.authorId,
+      }));
     },
     async createNote(iid: number, body: string) {
       log("createNote", iid, body);
       const id = nextNote++;
       world.notes = { ...(world.notes ?? {}) };
-      world.notes[iid] = [...(world.notes[iid] ?? []), { id, body }];
+      world.notes[iid] = [...(world.notes[iid] ?? []), { id, body, authorId: world.userId ?? 1 }];
       return { id };
     },
     async updateNote(iid: number, id: number, body: string) {
@@ -288,6 +298,13 @@ export function fakeClient(world: FakeWorld) {
     /** The next `reads` reads of `iid` show `status` as its merge_status and detailed one. */
     mergeStatus(iid: number, status: string, reads = Number.POSITIVE_INFINITY) {
       statuses.set(iid, { status, reads });
+    },
+    /** A note on `iid` written by another user, `authorId`; returns its id. */
+    noteBy(iid: number, body: string, authorId: number) {
+      const id = nextNote++;
+      world.notes = { ...(world.notes ?? {}) };
+      world.notes[iid] = [...(world.notes[iid] ?? []), { id, body, authorId }];
+      return id;
     },
     setApproved(iid: number, approved: boolean) {
       find(iid).approved = approved;

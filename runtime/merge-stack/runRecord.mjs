@@ -72,9 +72,16 @@ export function parseRecord(body) {
   }
 }
 
-/** The newest note on `iid` that holds a run record, or null. */
+/**
+ * The oldest note on `iid` that holds a run record and was written by the token's own user, or
+ * null. A marker note by anyone else is not a record: any commenter could plant one.
+ */
 export async function loadRecord(gitlab, iid) {
-  const notes = (await gitlab.listNotes(iid)).slice().sort((a, b) => b.id - a.id);
+  const { id: me } = await gitlab.getUser();
+  if (me == null) return null;
+  const notes = (await gitlab.listNotes(iid))
+    .filter((n) => n.authorId === me)
+    .sort((a, b) => a.id - b.id);
   for (const note of notes) {
     const data = parseRecord(note.body);
     if (data) return { noteId: note.id, data };

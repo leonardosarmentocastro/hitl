@@ -79,16 +79,31 @@ describe("run record", () => {
     expect(parseRecord(body.replace(MARKER, "<!-- merge-stack:run-record v1 -->"))).toBeNull();
   });
 
-  it("loadRecord picks the newest record note", async () => {
+  it("loadRecord picks the oldest record note of the token's user", async () => {
     const gl = client();
-    await gl.createNote(10, renderRecord(record({ t0: "old" }), []));
-    await gl.createNote(10, "LGTM");
     const { id } = await gl.createNote(10, renderRecord(record(), []));
+    await gl.createNote(10, "LGTM");
+    await gl.createNote(10, renderRecord(record({ t0: "newer" }), []));
     await gl.createNote(10, "a later plain note");
 
     const loaded = await loadRecord(gl, 10);
     expect(loaded?.noteId).toBe(id);
     expect(loaded?.data.t0).toBe("tree0");
+  });
+
+  it("loadRecord ignores a marker note by another author", async () => {
+    const gl = client();
+    const { id } = await gl.createNote(10, renderRecord(record(), []));
+    const forged = gl.noteBy(10, renderRecord(record({ t0: "forged", greens: ["x"] }), []), 99);
+
+    const loaded = await loadRecord(gl, 10);
+    expect(loaded?.noteId).toBe(id);
+    expect(loaded?.data.t0).toBe("tree0");
+
+    const alone = client();
+    alone.noteBy(10, renderRecord(record({ t0: "forged" }), []), 99);
+    expect(await loadRecord(alone, 10)).toBeNull();
+    expect(forged).toBeGreaterThan(id);
   });
 
   it("loadRecord finds a record behind more than 100 newer notes", async () => {

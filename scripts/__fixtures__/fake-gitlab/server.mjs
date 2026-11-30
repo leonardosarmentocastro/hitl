@@ -9,6 +9,7 @@
 //     mergeRequests: MR[],
 //     approvals: { [iid]: { approved_by?: [{ user: { username } }], approved?: boolean } },
 //     discussions: { [iid]: Discussion[] }, notes?: { [iid]: Note[] },
+//     user?: User (GET /api/v4/user, the token's own user; default { id: 1, username: "hitl" }),
 //     projectRecord?: Project (GET /projects/:p), protectedBranches?: ProtectedBranch[],
 //     projectApprovals?: ProjectApprovals | "forbidden" | "missing" (GET /projects/:p/approvals;
 //       403, or 404 as on a tier without the API),
@@ -119,6 +120,9 @@ function handle(req, res, bodyText) {
   }
 
   const parts = url.pathname.split("/").filter(Boolean);
+  if (req.method === "GET" && url.pathname === "/api/v4/user") {
+    return send(res, 200, state.user ?? { id: 1, username: "hitl" });
+  }
   if (parts[0] !== "api" || parts[1] !== "v4" || parts[2] !== "projects") {
     return send(res, 404, { error: "404 Not Found" });
   }
@@ -243,7 +247,7 @@ function handle(req, res, bodyText) {
       const n = {
         id: Date.now(),
         body: body?.body ?? "",
-        author: { username: "hitl" },
+        author: { id: state.user?.id ?? 1, username: "hitl" },
         created_at: new Date().toISOString(),
         system: false,
         resolvable: false,

@@ -111,13 +111,16 @@ describe("createGitlab against the fake server", () => {
       projectRecord: { squash_option: "always" },
       protectedBranches: [{ name: "main", allow_force_push: false }],
       projectApprovals: { reset_approvals_on_push: true },
-      notes: { 3: [{ id: 9, body: "hello", system: false }] },
+      notes: { 3: [{ id: 9, body: "hello", system: false, author: { id: 7, username: "u" } }] },
+      user: { id: 7, username: "u" },
     });
     const gl = client();
     expect(await gl.getProject()).toEqual({ squashOption: "always" });
     expect(await gl.listProtectedBranches()).toEqual([{ name: "main", allowForcePush: false }]);
     expect(await gl.getProjectApprovals()).toEqual({ resetOnPush: true });
-    expect(await gl.listNotes(3)).toEqual([{ id: 9, body: "hello" }]);
+    expect(await gl.listNotes(3)).toEqual([{ id: 9, body: "hello", authorId: 7 }]);
+    expect(await gl.getUser()).toEqual({ id: 7 });
+    expect(fake.requests().some((r) => r.method === "GET" && r.path === "/api/v4/user")).toBe(true);
   });
 
   it("merge sends sha and squash in the body", async () => {

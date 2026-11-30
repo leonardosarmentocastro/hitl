@@ -212,7 +212,10 @@ describe("merge-stack cli next and wait", () => {
       merges: [{ iid: 11, head: "h11", commit: "c11c11c11", tree: "t", ok: true }],
       greens: [],
     };
-    fake.setState({ ...s, notes: { 10: [{ id: 5, body: renderRecord(data, []) }] } });
+    fake.setState({
+      ...s,
+      notes: { 10: [{ id: 5, body: renderRecord(data, []), author: { id: 1 } }] },
+    });
 
     const r = run(["preflight", "!10", "--dry-run"], ENV());
 
