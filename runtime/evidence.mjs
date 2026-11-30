@@ -45,6 +45,13 @@
 //     holds whole and with at least one row keeps its artefacts and rows, every reason cleared;
 //     any other has no rows. feature and slice are the given ones, repair is false, and the one
 //     note names the obligations without rows. A missing or unreadable file keeps none.
+//   summary --results <results.json>... [--pr <slice>=<ref>]...
+//     Print the umbrella PR's `## Evidence` block, between the evidence markers, from the
+//     slices' results.json files (each read as render reads it): one table row per obligation,
+//     ordered by id number, with the PR that proved it (`--pr`, a ref like #12 or !12, else
+//     `slice <N>`) and its rows passing out of the total (`not measured` for an obligation
+//     without rows); then every failing or unmeasured row, one `## Needs you` line each, no cap.
+//     A --pr for a slice no file has is ignored. Notes and the repair flag are not shown.
 //   scan --folder <dir> [--env-file <file>]...
 //     Refuse a folder that holds a symbolic link (never followed), or a text file (no NUL byte
 //     in its first 8000 bytes) holding, as a plain substring, a value longer than eight
@@ -132,6 +139,11 @@
 //   evidence: usage: evidence.mjs salvage --results <results.json> --objective <tools json> --feature <feature> --slice <N>
 //   evidence: --feature: must be kebab-case
 //   evidence: --slice: must be a positive integer
+//   evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]...
+//   evidence: summary: no results given
+//   evidence: <results.json>: slice <N> given twice
+//   evidence: <results.json>: O<N> is already reported by slice <M>
+//   evidence: --pr <value>: expected <slice>=<ref> with a ref like #12 or !12
 //   evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...
 //   evidence: <file>: symlink
 //   evidence: <file>: holds the value of <KEY> from <env file>
@@ -201,6 +213,8 @@ const VERIFY_USAGE =
   "evidence: usage: evidence.mjs guard verify --snapshot <file> --hash <blob id> --folder <evidence folder> [--touches <path>]...";
 const SETTINGS = ".claude/settings.local.json";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
+const SUMMARY_USAGE =
+  "evidence: usage: evidence.mjs summary --results <results.json>... [--pr <slice>=<ref>]...";
 const OPEN_MARK = "<!-- evidence -->";
 const CLOSE_MARK = "<!-- /evidence -->";
 const MAX_ROWS = 40;
@@ -1200,6 +1214,73 @@ function render(argv) {
 }
 
 /**
+ * `summary`: the umbrella PR's `## Evidence` block from the slices' results — one table row per
+ * obligation, ordered by id number, then every failing or unmeasured row of every obligation.
+ */
+function summary(argv) {
+  let args;
+  try {
+    args = readArgs(argv, { single: ["results", "pr"], lists: [], flags: [] });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [SUMMARY_USAGE] };
+    throw e;
+  }
+  if (args.positional.length > 0) return { code: 2, err: [SUMMARY_USAGE] };
+  const paths = args.single.results ?? [];
+  if (paths.length === 0) return { code: 2, err: ["evidence: summary: no results given"] };
+  const errors = [];
+  const refs = new Map();
+  for (const value of args.single.pr ?? []) {
+    const m = value.match(/^([1-9][0-9]*)=([#!][1-9][0-9]*)$/);
+    if (!m)
+      errors.push(`evidence: --pr ${value}: expected <slice>=<ref> with a ref like #12 or !12`);
+    else refs.set(Number(m[1]), m[2]);
+  }
+  const slices = new Set();
+  const owner = new Map(); // obligation id → { slice, obligation }
+  for (const path of paths) {
+    const { results, errors: loadErrors } = loadResults(path);
+    errors.push(...loadErrors);
+    if (!results) continue;
+    if (slices.has(results.slice)) {
+      errors.push(`evidence: ${path}: slice ${results.slice} given twice`);
+      continue;
+    }
+    slices.add(results.slice);
+    for (const o of results.obligations) {
+      const prior = owner.get(o.id);
+      if (prior)
+        errors.push(`evidence: ${path}: ${o.id} is already reported by slice ${prior.slice}`);
+      else owner.set(o.id, { slice: results.slice, obligation: o });
+    }
+  }
+  if (errors.length > 0) return { code: 2, err: errors };
+  const ordered = [...owner.values()].sort(
+    (a, b) => Number(a.obligation.id.slice(1)) - Number(b.obligation.id.slice(1)),
+  );
+  const out = [
+    OPEN_MARK,
+    "## Evidence",
+    "",
+    "| Obligation | Proved in | Rows passing |",
+    "|---|---|---|",
+  ];
+  const open = [];
+  for (const { slice, obligation: o } of ordered) {
+    const where = refs.get(slice) ?? `slice ${slice}`;
+    const passing =
+      o.rows.length === 0
+        ? "not measured"
+        : `${o.rows.filter((r) => r.status === "pass").length} of ${o.rows.length}`;
+    out.push(`| ${o.id} — ${escapeCell(o.heading)} | ${where} | ${passing} |`);
+    for (const r of o.rows) if (r.status !== "pass") open.push(needsYouLine(o.id, r));
+  }
+  if (open.length > 0) out.push("", ...open);
+  out.push(CLOSE_MARK);
+  return { code: 0, out: `${out.join("\n")}\n` };
+}
+
+/**
  * The results of a run that was not usable twice, rebuilt from the objective: every obligation
  * of the objective in its order, with its heading; one the file holds whole, with at least one
  * row, keeps its artefacts and rows, every reason cleared; any other is written without rows.
@@ -1684,16 +1765,18 @@ function main(argv) {
             ? render(rest)
             : sub === "salvage"
               ? salvage(rest)
-              : sub === "scan"
-                ? scan(rest)
-                : sub === "guard"
-                  ? guard(rest)
-                  : {
-                      code: 2,
-                      err: [
-                        `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-                      ],
-                    };
+              : sub === "summary"
+                ? summary(rest)
+                : sub === "scan"
+                  ? scan(rest)
+                  : sub === "guard"
+                    ? guard(rest)
+                    : {
+                        code: 2,
+                        err: [
+                          `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                        ],
+                      };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
