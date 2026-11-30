@@ -243,6 +243,26 @@ describe("a restack conflict", () => {
     expect(resolved).toMatchObject({ branch: S1, files: ["a.txt"], commit: head });
   });
 
+  it("a resolution that deletes a file the slice deleted continues", async () => {
+    // Slice 1 deletes a.txt and adds s1b.txt in one commit; main edits a.txt.
+    const s1 = commit(work, S1, { "a.txt": null, "s1b.txt": "b\n" }, "s1: drop a, add b");
+    commit(work, "main", { "a.txt": withLine(5, "main five") }, "main: a");
+    const step = await run();
+    expect([step.kind, step.files], step.message).toEqual(["conflict", ["a.txt"]]);
+    sh(step.worktree, ["rm", "--quiet", "a.txt"]);
+
+    const after = await cont("the slice removes a.txt; main's edit to it goes with it");
+
+    expect([after.kind, after.iid], after.message).toEqual(["wait", 11]);
+    const head = originHead(work, S1);
+    expect(head).not.toBe(s1);
+    const tree = git(work, ["ls-tree", "--name-only", head]).stdout.split("\n");
+    expect(tree).not.toContain("a.txt");
+    expect(tree).toContain("s1b.txt");
+    const [resolved] = (await record()).resolved;
+    expect(resolved).toMatchObject({ branch: S1, files: ["a.txt"], commit: head });
+  });
+
   it("other slices must still match", async () => {
     const { step } = await conflictOnSliceOne();
     await editRecord((data) => {

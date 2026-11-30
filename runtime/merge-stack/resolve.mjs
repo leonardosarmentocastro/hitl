@@ -186,9 +186,13 @@ export async function continueRebase(ctx, { note }) {
   // The resolution, committed as the replayed commit: its message and author kept.
   const replayed = headOf(dir, "REBASE_HEAD");
   const oldPatchId = fingerprint(dir, `${replayed}^`, replayed);
-  // Only the conflicted files git still lists: one resolved by `git rm` is staged already, and
-  // naming it to `git add` fails (the deleted-file bug of the original).
-  const listed = statusEntries(dir, files).map(({ path }) => path);
+  // Only the conflicted files with something left to stage from the worktree: one resolved by
+  // `git rm` is staged already (git lists it as `D ` when the replayed commit deleted it, or not
+  // at all when the base did), and naming it to `git add` fails (the deleted-file bug of the
+  // original). Every unmerged status has a worktree side.
+  const listed = statusEntries(dir, files)
+    .filter(({ xy }) => xy[1] !== " ")
+    .map(({ path }) => path);
   if (listed.length > 0) git(dir, ["add", "-A", "--", ...listed]);
   let commit = null;
   if (git(dir, ["diff", "--cached", "--quiet"], { allowFail: true }).code !== 0) {
