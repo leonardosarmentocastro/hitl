@@ -79,9 +79,23 @@ describe("installer/lib primitives", () => {
         "scripts/hitl/ticket.sh",
         "scripts/hitl/backend.sh",
         "scripts/hitl/wipe.mjs",
+        "scripts/hitl/evidence.mjs",
       ]),
     );
-    expect(paths).toHaveLength(29);
+    expect(paths).toHaveLength(30);
+  });
+
+  it("owns evidence.mjs in both forms", () => {
+    expect(ownedFiles({ provider: "github", testing: [], gates: [] })).toContainEqual({
+      repoPath: "scripts/hitl/evidence.mjs",
+      template: "scripts/evidence.mjs",
+      executable: true,
+    });
+    expect(pluginFiles()).toContainEqual({
+      pluginPath: "runtime/evidence.mjs",
+      template: "scripts/evidence.mjs",
+      executable: true,
+    });
   });
 
   it("owns review-mode.sh in both forms", () => {

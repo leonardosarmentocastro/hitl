@@ -1,0 +1,407 @@
+#!/usr/bin/env node
+// evidence.mjs <subcommand> ... — read the proof obligations a spec declares.
+//
+// Subcommands:
+//   list [--kinds-file <path> | --kinds-dir <dir>] <spec>...
+//     Print one line per obligation, `O<N>\t<kind or ->\t<heading>`, specs in argument order and
+//     obligations in document order; `none` when every spec is in the "none" form.
+//     --kinds-file: the kinds are the `### <kind-name>` (kebab-case) blocks under the file's
+//       `## Evidence kinds` heading (an installed repository's AGENTS.md).
+//     --kinds-dir: the kinds are the project-memory facts of the directory (every `*.md` but
+//       MEMORY.md) whose frontmatter says `metadata.type: evidence-kind`; the fact's `name` is
+//       the kind's, its body holds the bullets.
+//     A missing file, heading or directory is no kinds. At most one kinds source.
+//
+// Grammar. Every line loses a trailing `\r` and trailing spaces before it is matched. Lines
+// inside a fenced block (a line starting with three backticks or `~~~`, to the next such line)
+// are never headings, section starts, section ends or bullets.
+//   section — a line `## Proof obligations` up to the next line starting `## `.
+//   "none" form — the section's first non-blank line starts with `None beyond the tests.`
+//     (end of line or a space after it) and some non-blank text follows it.
+//   obligation — `### O<N> — <claim heading text>` (an em dash with a space each side, <N> a
+//     positive integer without leading zeros). Every `### ` line of the section must be one;
+//     `#### ` and deeper, prose and anything before the first obligation are ignored.
+//   parts — bullets `- **<Part>:** <text>`, continuation lines indented two spaces. An
+//     obligation's parts: Kind, Claim, Reference, Method, Pass rule, Artefact, Tools; it needs
+//     Claim, Reference, Method, Pass rule and Artefact. A part with empty text is missing.
+//   ids — unique across every spec given.
+//   kind — parts Method, Pass rule, Artefact, Tools, Applies when, Touches. An obligation that
+//     names a kind takes Method, Pass rule, Artefact and Tools from it where it does not write
+//     them itself; Claim and Reference are never taken from a kind.
+//
+// Exit 0: the result on stdout, nothing on stderr. Exit 2: one line per reason on stderr,
+// nothing on stdout; every reason found in the run is printed.
+//   evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...
+//   evidence: <spec>: no such file
+//   evidence: <spec>: no '## Proof obligations' section — add the heading and 'None beyond the tests.' with one sentence saying why
+//   evidence: <spec>: more than one '## Proof obligations' section
+//   evidence: <spec>: '## Proof obligations' holds no obligation — list them or write 'None beyond the tests.' with one sentence saying why
+//   evidence: <spec>: 'None beyond the tests.' needs one sentence saying why
+//   evidence: <spec>: 'None beyond the tests.' and an obligation in one section
+//   evidence: <spec>: heading '<the line>' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros
+//   evidence: O<N>: declared more than once (<spec>, <spec>)
+//   evidence: O<N>: missing part '<Part>'
+//   evidence: O<N>: unknown part '<name>'
+//   evidence: O<N>: part '<Part>' written twice
+//   evidence: O<N>: kind '<name>' is not defined in <kinds file, kinds dir, or "this repository (no kinds source given)">
+//   evidence: <kinds file>: kind heading '<the line>' is not kebab-case
+//   evidence: <kinds source>: kind '<name>' defined more than once
+//   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
+// This script imports nothing outside Node: it is copied alone into installed repositories.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const SECTION = "## Proof obligations";
+const NONE = "None beyond the tests.";
+const HEADING = /^### O([1-9][0-9]*) — (\S.*)$/;
+const BULLET = /^- \*\*([^*]+):\*\*(?: (.*))?$/;
+const OBLIGATION_PARTS = ["Kind", "Claim", "Reference", "Method", "Pass rule", "Artefact", "Tools"];
+const REQUIRED = ["Claim", "Reference", "Method", "Pass rule", "Artefact"];
+const KIND_PARTS = ["Method", "Pass rule", "Artefact", "Tools", "Applies when", "Touches"];
+const FROM_KIND = ["Method", "Pass rule", "Artefact", "Tools"];
+const KINDS_SECTION = "## Evidence kinds";
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const NO_SOURCE = "this repository (no kinds source given)";
+const LIST_USAGE =
+  "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
+
+class UsageError extends Error {}
+
+/** The file's lines, each without a trailing `\r` or trailing spaces. */
+function readLines(path) {
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .map((l) => l.replace(/[ \r]+$/, ""));
+}
+
+const isFence = (line) => line.startsWith("```") || line.startsWith("~~~");
+
+/** Each section headed by the line `heading`; `body` has every fenced line blanked. */
+function sectionsOf(lines, heading) {
+  const sections = [];
+  let current = null;
+  let fenced = false;
+  lines.forEach((line, i) => {
+    if (isFence(line)) {
+      fenced = !fenced;
+      if (current) current.body.push("");
+      return;
+    }
+    if (fenced) {
+      if (current) current.body.push("");
+      return;
+    }
+    if (line.startsWith("## ")) {
+      current = null;
+      if (line === heading) {
+        current = { start: i, body: [] };
+        sections.push(current);
+      }
+      return;
+    }
+    if (current) current.body.push(line);
+  });
+  return sections;
+}
+
+/** The section of one spec: whether it is in the "none" form, its obligations, its errors. */
+function parseSpec(path) {
+  const result = { path, none: false, obligations: [], errors: [] };
+  if (!existsSync(path)) {
+    result.errors.push(`evidence: ${path}: no such file`);
+    return result;
+  }
+  const sections = sectionsOf(readLines(path), SECTION);
+  if (sections.length === 0) {
+    result.errors.push(
+      `evidence: ${path}: no '${SECTION}' section — add the heading and '${NONE}' with one sentence saying why`,
+    );
+    return result;
+  }
+  if (sections.length > 1) {
+    result.errors.push(`evidence: ${path}: more than one '${SECTION}' section`);
+    return result;
+  }
+  const body = sections[0].body;
+  const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
+  const first = body.findIndex((l) => l.trim() !== "");
+  const firstLine = first === -1 ? "" : body[first];
+  if (firstLine === NONE || firstLine.startsWith(`${NONE} `)) {
+    const reason =
+      firstLine.slice(NONE.length).trim() !== "" ||
+      body.slice(first + 1).some((l) => l.trim() !== "");
+    if (headings.length > 0)
+      result.errors.push(`evidence: ${path}: '${NONE}' and an obligation in one section`);
+    else if (!reason)
+      result.errors.push(`evidence: ${path}: '${NONE}' needs one sentence saying why`);
+    else result.none = true;
+    return result;
+  }
+  if (headings.length === 0) {
+    result.errors.push(
+      `evidence: ${path}: '${SECTION}' holds no obligation — list them or write '${NONE}' with one sentence saying why`,
+    );
+    return result;
+  }
+  headings.forEach(([line, at], k) => {
+    const m = line.match(HEADING);
+    if (!m) {
+      result.errors.push(
+        `evidence: ${path}: heading '${line}' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros`,
+      );
+      return;
+    }
+    const id = `O${m[1]}`;
+    const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
+    const { parts, unknown, twice } = parseBullets(body.slice(at + 1, end), OBLIGATION_PARTS);
+    for (const name of unknown) result.errors.push(`evidence: ${id}: unknown part '${name}'`);
+    for (const name of twice) result.errors.push(`evidence: ${id}: part '${name}' written twice`);
+    result.obligations.push({ id, spec: path, heading: m[2], parts });
+  });
+  return result;
+}
+
+/**
+ * The `- **<Part>:** <text>` bullets of `body`, continuation lines (indented two spaces) joined
+ * with single spaces. Other lines end a bullet and are ignored. A name outside `known` is
+ * listed in `unknown`; a name written a second time in `twice` (the first value is kept).
+ */
+function parseBullets(body, known) {
+  const parts = {};
+  const unknown = [];
+  const twice = [];
+  let current = null;
+  for (const line of body) {
+    const m = line.match(BULLET);
+    if (m) {
+      current = null;
+      const name = m[1];
+      if (!known.includes(name)) unknown.push(name);
+      else if (name in parts) twice.push(name);
+      else {
+        current = name;
+        parts[name] = (m[2] ?? "").trim();
+      }
+      continue;
+    }
+    if (current !== null && line.startsWith("  ") && line.trim() !== "") {
+      parts[current] = `${parts[current]} ${line.trim()}`.trim();
+      continue;
+    }
+    current = null;
+  }
+  return { parts, unknown, twice };
+}
+
+/** `parseSpec` on every path, then the check that no id is declared twice. */
+function readSpecs(paths) {
+  const specs = paths.map(parseSpec);
+  const errors = specs.flatMap((s) => s.errors);
+  const where = new Map();
+  for (const s of specs)
+    for (const o of s.obligations) where.set(o.id, [...(where.get(o.id) ?? []), s.path]);
+  for (const [id, files] of where)
+    if (files.length > 1)
+      errors.push(`evidence: ${id}: declared more than once (${files.join(", ")})`);
+  return { specs, ids: [...where.keys()], errors };
+}
+
+/** The frontmatter fields of a project-memory fact (`metadata.type` nested), or null. */
+function frontmatter(text) {
+  const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  if (lines[0] !== "---") return null;
+  const end = lines.indexOf("---", 1);
+  if (end === -1) return null;
+  const fields = {};
+  let inMetadata = false;
+  for (const line of lines.slice(1, end)) {
+    if (line === "metadata:") {
+      inMetadata = true;
+      continue;
+    }
+    const nested = line.match(/^\s+([a-z]+):\s?(.*)$/);
+    if (nested && inMetadata) {
+      fields[`metadata.${nested[1]}`] = nested[2].trim();
+      continue;
+    }
+    const top = line.match(/^([a-z]+):\s?(.*)$/);
+    if (top) {
+      inMetadata = false;
+      fields[top[1]] = top[2].trim();
+    }
+  }
+  return { fields, body: lines.slice(end + 1).map((l) => l.replace(/ +$/, "")) };
+}
+
+/**
+ * The kinds this repository defines: the `### <name>` blocks under `## Evidence kinds` of
+ * `kindsFile`, or the `evidence-kind` facts of `kindsDir`. A missing file, heading or
+ * directory is no kinds.
+ */
+function readKinds({ kindsFile, kindsDir }) {
+  const kinds = new Map();
+  const errors = [];
+  const add = (source, name, parts) => {
+    if (kinds.has(name)) errors.push(`evidence: ${source}: kind '${name}' defined more than once`);
+    else kinds.set(name, parts);
+  };
+  if (kindsFile !== undefined) {
+    const source = kindsFile;
+    if (existsSync(kindsFile))
+      for (const { body } of sectionsOf(readLines(kindsFile), KINDS_SECTION)) {
+        const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
+        headings.forEach(([line, at], k) => {
+          const name = line.slice(4).trim();
+          if (!KEBAB.test(name)) {
+            errors.push(`evidence: ${kindsFile}: kind heading '${line}' is not kebab-case`);
+            return;
+          }
+          const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
+          add(source, name, parseBullets(body.slice(at + 1, end), KIND_PARTS).parts);
+        });
+      }
+    return { source, kinds, errors };
+  }
+  if (kindsDir !== undefined) {
+    const source = kindsDir;
+    let files = [];
+    try {
+      files = readdirSync(kindsDir).sort();
+    } catch {
+      files = [];
+    }
+    for (const file of files) {
+      if (!file.endsWith(".md") || file === "MEMORY.md") continue;
+      let text;
+      try {
+        text = readFileSync(join(kindsDir, file), "utf8");
+      } catch {
+        continue;
+      }
+      const fact = frontmatter(text);
+      if (!fact || fact.fields["metadata.type"] !== "evidence-kind" || !fact.fields.name) continue;
+      add(source, fact.fields.name, parseBullets(fact.body, KIND_PARTS).parts);
+    }
+    return { source, kinds, errors };
+  }
+  return { source: NO_SOURCE, kinds, errors };
+}
+
+/** One line per part the obligation needs and does not have, in the order of REQUIRED. */
+function missingParts(id, parts) {
+  return REQUIRED.filter((p) => !parts[p]).map((p) => `evidence: ${id}: missing part '${p}'`);
+}
+
+/**
+ * Every obligation of `specs` with its kind applied: the obligation's parts over the kind's;
+ * Claim and Reference are never taken from a kind.
+ */
+function resolveAll(specs, opts) {
+  const read = readSpecs(specs);
+  const { source, kinds, errors: kindErrors } = readKinds(opts);
+  const errors = [...read.errors, ...kindErrors];
+  const obligations = [];
+  for (const o of read.specs.flatMap((s) => s.obligations)) {
+    const kindName = o.parts.Kind || null;
+    let parts = { ...o.parts };
+    let touches = "";
+    if (kindName !== null) {
+      const kind = kinds.get(kindName);
+      if (!kind) {
+        errors.push(`evidence: ${o.id}: kind '${kindName}' is not defined in ${source}`);
+        continue;
+      }
+      for (const name of FROM_KIND) if (!parts[name] && kind[name]) parts[name] = kind[name];
+      touches = kind.Touches ?? "";
+    }
+    errors.push(...missingParts(o.id, parts));
+    obligations.push({
+      id: o.id,
+      spec: o.spec,
+      heading: o.heading,
+      kind: kindName,
+      claim: parts.Claim ?? "",
+      reference: parts.Reference ?? "",
+      method: parts.Method ?? "",
+      passRule: parts["Pass rule"] ?? "",
+      artefact: parts.Artefact ?? "",
+      tools: parts.Tools ?? "",
+      touches,
+    });
+  }
+  return { obligations, errors };
+}
+
+/**
+ * Read `argv` against `spec`: a `single` option is a `--name value` pair (repeatable); a
+ * `lists` option takes every argument up to the next one starting `--`; a `flags` option
+ * takes no value. Anything else not starting `--` is positional. An unknown option, or a
+ * `single` option without a value, throws a UsageError. An empty string is a value.
+ */
+function readArgs(argv, spec) {
+  const out = { single: {}, lists: {}, flags: new Set(), positional: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!arg.startsWith("--")) {
+      out.positional.push(arg);
+      continue;
+    }
+    const name = arg.slice(2);
+    if (spec.single.includes(name)) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) throw new UsageError();
+      (out.single[name] ??= []).push(value);
+      i += 1;
+    } else if (spec.lists.includes(name)) {
+      const values = (out.lists[name] ??= []);
+      while (i + 1 < argv.length && !argv[i + 1].startsWith("--")) values.push(argv[(i += 1)]);
+    } else if (spec.flags.includes(name)) {
+      out.flags.add(name);
+    } else {
+      throw new UsageError();
+    }
+  }
+  return out;
+}
+
+function list(argv) {
+  let args;
+  try {
+    args = readArgs(argv, { single: ["kinds-file", "kinds-dir"], lists: [], flags: [] });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [LIST_USAGE] };
+    throw e;
+  }
+  const files = args.single["kinds-file"] ?? [];
+  const dirs = args.single["kinds-dir"] ?? [];
+  if (args.positional.length === 0 || files.length + dirs.length > 1)
+    return { code: 2, err: [LIST_USAGE] };
+  const { obligations, errors } = resolveAll(args.positional, {
+    kindsFile: files[0],
+    kindsDir: dirs[0],
+  });
+  if (errors.length > 0) return { code: 2, err: errors };
+  if (obligations.length === 0) return { code: 0, out: "none\n" };
+  return {
+    code: 0,
+    out: obligations.map((o) => `${o.id}\t${o.kind ?? "-"}\t${o.heading}\n`).join(""),
+  };
+}
+
+function main(argv) {
+  const [sub, ...rest] = argv;
+  const result =
+    sub === "list"
+      ? list(rest)
+      : {
+          code: 2,
+          err: [
+            `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+          ],
+        };
+  if (result.code === 0) process.stdout.write(result.out);
+  else process.stderr.write(`${result.err.join("\n")}\n`);
+  process.exit(result.code);
+}
+
+main(process.argv.slice(2));
