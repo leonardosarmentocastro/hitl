@@ -280,6 +280,7 @@ describe("next", () => {
     expect(step.kind).toBe("handover");
     expect(step.message).toContain(S1);
     expect(step.message).toContain("a.txt");
+    expect(step.message).toContain("--accept-drop");
     expect(originHead(work, S1)).toBe(s1);
     expect(pushes()).toEqual([]);
   });

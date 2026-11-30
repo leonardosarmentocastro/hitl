@@ -125,7 +125,7 @@ function restackHandover(res) {
   }
   if (res.kind === "conflict") {
     return handover(
-      `restacking ${res.branch} onto ${res.ontoName} conflicts in ${res.files.join(", ")}. Resolve it by hand on the branch, push it, and re-run.`,
+      `restacking ${res.branch} onto ${res.ontoName} conflicts in ${res.files.join(", ")}. Resolve it by hand on the branch and push it. The re-run will then name the commits you resolved as dropped: re-run once more with --accept-drop to adopt your push.`,
     );
   }
   return handover(res.detail);
