@@ -6,7 +6,7 @@ argument-hint: <umbrella MR URL | !N> [--dry-run | --accept-drop]
 All mechanics live in `${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/`: this command drives that
 script and handles what needs judgement. `$ARGUMENTS` is the umbrella MR — its URL, or `!N`
 for an MR of this repository's `origin` project — optionally followed by `--dry-run`, or by
-`--accept-drop` (pass it on to `next`; see `handover` below).
+`--accept-drop` (pass it on to the first `next` only; see `handover` below).
 
 ## Before anything: the hitl context
 
@@ -92,7 +92,8 @@ Call `next`, act on its `kind`, and repeat:
 - **`handover`** — print the `message` and stop. When it names dropped commits (the step has
   `dropped`), tell the operator that re-running `/hitl:merge-stack <umbrella> --accept-drop`
   adopts their push, and that the run record will say so. Pass `--accept-drop` to `next` only
-  when they ask for it:
+  when they ask for it, and only on the first `next` after the hand-over it answers; every
+  later `next` in the loop runs without it, so a different drop is shown before it is adopted:
 
   ```bash
   node "${CLAUDE_PLUGIN_ROOT}/runtime/merge-stack/cli.mjs" next '<umbrella MR URL | !N>' --accept-drop
