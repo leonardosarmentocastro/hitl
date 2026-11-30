@@ -71,9 +71,10 @@ export function createGitlab({ apiBase, project, token }) {
         name: b.name,
         allowForcePush: Boolean(b.allow_force_push),
       })),
+    // 403: the token cannot read it; 404: the tier has no such API (GitLab Free). Unverified.
     getProjectApprovals: async () => {
-      const { status, json } = await api(ctx, "GET", "/approvals", { allow: [403] });
-      if (status === 403) return null;
+      const { status, json } = await api(ctx, "GET", "/approvals", { allow: [403, 404] });
+      if (status === 403 || status === 404) return null;
       return { resetOnPush: Boolean(json?.reset_approvals_on_push) };
     },
     listNotes: async (iid) =>

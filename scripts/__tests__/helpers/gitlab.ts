@@ -20,7 +20,7 @@ export type GitlabState = {
   projectRecord?: Record<string, unknown>;
   protectedBranches?: Record<string, unknown>[];
   /** GET /projects/:p/approvals; "forbidden" answers 403. */
-  projectApprovals?: Record<string, unknown> | "forbidden";
+  projectApprovals?: Record<string, unknown> | "forbidden" | "missing";
   notes?: Record<string, Record<string, unknown>[]>;
 };
 

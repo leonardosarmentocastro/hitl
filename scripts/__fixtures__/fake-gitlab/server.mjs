@@ -10,7 +10,8 @@
 //     approvals: { [iid]: { approved_by?: [{ user: { username } }], approved?: boolean } },
 //     discussions: { [iid]: Discussion[] }, notes?: { [iid]: Note[] },
 //     projectRecord?: Project (GET /projects/:p), protectedBranches?: ProtectedBranch[],
-//     projectApprovals?: ProjectApprovals | "forbidden" (GET /projects/:p/approvals; 403) }
+//     projectApprovals?: ProjectApprovals | "forbidden" | "missing" (GET /projects/:p/approvals;
+//       403, or 404 as on a tier without the API) }
 // with MR and Discussion in GitLab's REST shape. Every request appends one JSON line to the
 // log: { method, path, query, token, body } (body parsed as JSON when it is). Writes —
 // POST merge_requests, PUT merge_requests/:iid, POST merge_requests/:iid/notes — rewrite the
@@ -99,6 +100,7 @@ function handle(req, res, bodyText) {
   }
   if (req.method === "GET" && rest.length === 1 && rest[0] === "approvals") {
     if (state.projectApprovals === "forbidden") return send(res, 403, { message: "403 Forbidden" });
+    if (state.projectApprovals === "missing") return send(res, 404, { message: "404 Not Found" });
     return send(res, 200, state.projectApprovals ?? { reset_approvals_on_push: false });
   }
 

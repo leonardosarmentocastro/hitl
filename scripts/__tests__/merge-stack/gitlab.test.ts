@@ -71,6 +71,11 @@ describe("createGitlab against the fake server", () => {
     expect(await client().getProjectApprovals()).toBeNull();
   });
 
+  it("a project approval setting the tier lacks (404) is null", async () => {
+    fake.setState({ ...BASE, projectApprovals: "missing" });
+    expect(await client().getProjectApprovals()).toBeNull();
+  });
+
   it("maps the project facts", async () => {
     fake.setState({
       ...BASE,
