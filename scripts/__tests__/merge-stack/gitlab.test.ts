@@ -236,6 +236,32 @@ describe("createGitlab against the fake server", () => {
     expect(res).toEqual({ status: 400, json: { message } });
   });
 
+  it("lists a pipeline's jobs with their status and allow_failure", async () => {
+    fake.setState({
+      ...BASE,
+      jobs: {
+        7: [
+          { id: 70, name: "test", status: "failed", allow_failure: false, stage: "test" },
+          { id: 71, name: "lint", status: "success", allow_failure: true, stage: "test" },
+        ],
+      },
+    });
+    expect(await client().getPipelineJobs(7)).toEqual([
+      { id: 70, name: "test", status: "failed", allow_failure: false },
+      { id: 71, name: "lint", status: "success", allow_failure: true },
+    ]);
+    expect(fake.requests()[0].path).toBe("/api/v4/projects/g%2Fr/pipelines/7/jobs");
+  });
+
+  it("reads a job's log as plain text, even one that parses as JSON", async () => {
+    fake.setState({ ...BASE, traces: { 70: "line one\nERROR: Job failed\n", 71: "42" } });
+    expect(await client().getJobLog(70)).toBe("line one\nERROR: Job failed\n");
+    expect(await client().getJobLog(71)).toBe("42");
+    const req = fake.requests()[0];
+    expect(req.path).toBe("/api/v4/projects/g%2Fr/jobs/70/trace");
+    expect(req.token).toBe(TOKEN);
+  });
+
   it("sends the token only in PRIVATE-TOKEN and never prints it", async () => {
     fake.setState(BASE);
     const out = vi.spyOn(process.stdout, "write");

@@ -62,6 +62,32 @@ export function parseTarget(arg, originUrl, env) {
   return target(Number(m[2]));
 }
 
+/**
+ * A GET whose body is plain text (a job's trace), under the same rules as the shim's `api`: the
+ * token only in PRIVATE-TOKEN, only to `apiBase`, no redirect followed; any other answer than 2xx
+ * exits 2 with a message on stderr.
+ */
+async function getText(ctx, path) {
+  const fail = (message) => {
+    process.stderr.write(`merge-stack: ${message}\n`);
+    process.exit(2);
+  };
+  let res;
+  try {
+    res = await fetch(new URL(`${ctx.apiBase}/api/v4/projects/${ctx.project}${path}`), {
+      headers: { "PRIVATE-TOKEN": ctx.token },
+      redirect: "manual",
+    });
+  } catch (e) {
+    fail(`could not reach GitLab at ${ctx.apiBase}: ${e.cause?.message ?? e.message}`);
+  }
+  const text = await res.text();
+  if (res.status < 200 || res.status >= 300) {
+    fail(`GitLab ${res.status} on ${path}: ${text.split("\n")[0].slice(0, 200)}`);
+  }
+  return text;
+}
+
 /** The client every merge-stack module is handed; tests inject a fake with the same shape. */
 export function createGitlab({ apiBase, project, token }) {
   const ctx = { apiBase, project, token };
@@ -117,6 +143,17 @@ export function createGitlab({ apiBase, project, token }) {
         status,
         created_at,
       })),
+    getPipelineJobs: async (id) =>
+      (await paged(ctx, `/pipelines/${id}/jobs`, {})).map(
+        ({ id: jobId, name, status, allow_failure }) => ({
+          id: jobId,
+          name,
+          status,
+          allow_failure: Boolean(allow_failure),
+        }),
+      ),
+    // A job's log (its trace), as plain text.
+    getJobLog: (jobId) => getText(ctx, `/jobs/${jobId}/trace`),
     // A branch pipeline for `ref` (`[skip ci]` does not apply to it). GitLab's 400 (no jobs for
     // it, an unknown ref) comes back as its status and body, for the caller to name.
     createPipeline: async (ref) => {

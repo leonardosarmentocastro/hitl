@@ -14,6 +14,8 @@
 //     projectApprovals?: ProjectApprovals | "forbidden" | "missing" (GET /projects/:p/approvals;
 //       403, or 404 as on a tier without the API),
 //     pipelines?: { [iid]: Pipeline[] } (GET merge_requests/:iid/pipelines, newest first),
+//     jobs?: { [pipelineId]: Job[] } (GET pipelines/:id/jobs),
+//     traces?: { [jobId]: string } (GET jobs/:id/trace, plain text),
 //     createPipeline?: { status, message } (POST /projects/:p/pipeline answers it instead),
 //     mergeScript?: { [iid]: { status, message }[] } (PUT merge_requests/:iid/merge answers
 //       these, one per call, before it merges),
@@ -143,6 +145,16 @@ function handle(req, res, bodyText) {
     if (state.projectApprovals === "forbidden") return send(res, 403, { message: "403 Forbidden" });
     if (state.projectApprovals === "missing") return send(res, 404, { message: "404 Not Found" });
     return send(res, 200, state.projectApprovals ?? { reset_approvals_on_push: false });
+  }
+
+  if (req.method === "GET" && rest[0] === "pipelines" && rest[2] === "jobs" && rest.length === 3) {
+    return sendPage(res, state.jobs?.[rest[1]] ?? [], query, state);
+  }
+  if (req.method === "GET" && rest[0] === "jobs" && rest[2] === "trace" && rest.length === 3) {
+    const trace = state.traces?.[rest[1]];
+    if (trace === undefined) return send(res, 404, { message: "404 Not found" });
+    res.writeHead(200, { "content-type": "text/plain" });
+    return res.end(trace);
   }
 
   // ASSUMPTION (not seen in a real response): a created branch pipeline answers 201 with

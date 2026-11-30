@@ -32,6 +32,10 @@ export type GitlabState = {
   createPipeline?: { status: number; message: unknown };
   /** GET .../merge_requests/:iid/pipelines, newest first. */
   pipelines?: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p/pipelines/:id/jobs, by pipeline id. */
+  jobs?: Record<string, Record<string, unknown>[]>;
+  /** GET /projects/:p/jobs/:id/trace, plain text, by job id. */
+  traces?: Record<string, string>;
 };
 
 export type Req = {
