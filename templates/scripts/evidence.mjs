@@ -36,7 +36,9 @@
 //     `<!-- /evidence -->`, from the evidence agent's results.json alone. Every value is set as
 //     inert text; every link is `<prefix>docs/superpowers/evidence/<feature>/slice-<N>/<path>`,
 //     from the file's own `feature` and `slice`. --objective also refuses what the agent may not
-//     deliver; --feature and --slice refuse a file that names another slice.
+//     deliver; --feature and --slice refuse a file that names another slice. --needs-you prints
+//     only the `## Needs you` lines instead: one per failing or unmeasured row (five per
+//     obligation, then a count), then each note as written.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -999,6 +1001,26 @@ function evidenceBlock(results, prefix) {
   return `${out.join("\n")}\n`;
 }
 
+/** The `## Needs you` line of one failing or unmeasured row. */
+function needsYouLine(id, row) {
+  const label = escapeCell(row.label);
+  if (row.status === "not-measured")
+    return `- ${id} · ${label}: not measured — ${escapeCell(row.measured)}`;
+  const reason = row.reason === "" ? "no reason given after one repair" : escapeCell(row.reason);
+  return `- ${id} · ${label}: expected ${escapeCell(row.expected)}, measured ${escapeCell(row.measured)} — ${reason}`;
+}
+
+/** Every `## Needs you` line of `results`: five rows per obligation at most, then the notes. */
+function needsYouLines(results) {
+  const lines = [];
+  for (const o of results.obligations) {
+    const open = o.rows.filter((r) => r.status !== "pass");
+    lines.push(...open.slice(0, 5).map((r) => needsYouLine(o.id, r)));
+    if (open.length > 5) lines.push(`- ${o.id} · and ${open.length - 5} more — see Evidence`);
+  }
+  return [...lines, ...results.notes];
+}
+
 function render(argv) {
   let args;
   try {
@@ -1046,6 +1068,10 @@ function render(argv) {
     }
   }
   if (errors.length > 0) return { code: 2, err: errors };
+  if (args.flags.has("needs-you")) {
+    const lines = needsYouLines(results);
+    return { code: 0, out: lines.map((l) => `${l}\n`).join("") };
+  }
   return { code: 0, out: evidenceBlock(results, prefix) };
 }
 

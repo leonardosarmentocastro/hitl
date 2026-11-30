@@ -209,3 +209,74 @@ it("refuses a note that is not an evidence line", () => {
   expect(r.status).toBe(2);
   expect(r.stderr).toContain("notes[0]: must start with '- Evidence: '");
 });
+
+it("prints one line per failing or unmeasured row, then the notes", () => {
+  const note =
+    "- Evidence: the repair pass broke the gates and was undone — the first measurement stands.";
+  const o1 = {
+    ...O1,
+    rows: [
+      row("Page title — font size", "fail", {
+        measured: "20px",
+        reason: "inside a design-system component this repository cannot upgrade",
+      }),
+      row("Save button — height"),
+      row("Avatar", "not-measured", { measured: "no design token exposed" }),
+      row("Gap", "fail", { measured: "8px" }),
+    ],
+  };
+  const r = render(
+    res([o1, { id: "O2", heading: "h", artefacts: [], rows: [] }], { notes: [note] }),
+    "--link-prefix",
+    P,
+    "--needs-you",
+  );
+  expect(r.status).toBe(0);
+  expect(r.stdout).toBe(
+    [
+      "- O1 · Page title — font size: expected 24px, measured 20px — inside a design-system component this repository cannot upgrade",
+      "- O1 · Avatar: not measured — no design token exposed",
+      "- O1 · Gap: expected 24px, measured 8px — no reason given after one repair",
+      note,
+      "",
+    ].join("\n"),
+  );
+});
+
+it("lists five rows of an obligation and counts the rest", () => {
+  const rows = Array.from({ length: 8 }, (_, i) => row(`r${i}`, "fail", { measured: "x" }));
+  const out = render(
+    res([
+      { id: "O1", heading: "h", artefacts: [], rows },
+      { id: "O2", heading: "h", artefacts: [], rows: rows.slice(0, 5) },
+    ]),
+    "--link-prefix",
+    P,
+    "--needs-you",
+  )
+    .stdout.trim()
+    .split("\n");
+  expect(out).toHaveLength(11);
+  expect(out[4]).toContain("- O1 · r4:");
+  expect(out[5]).toBe("- O1 · and 3 more — see Evidence");
+  expect(out[10]).toContain("- O2 · r4:");
+});
+
+it("prints nothing when every row passes, and refuses a note that carries a heading", () => {
+  expect(
+    render(
+      res([{ id: "O1", heading: "h", artefacts: [], rows: [row("l")] }]),
+      "--link-prefix",
+      P,
+      "--needs-you",
+    ).stdout,
+  ).toBe("");
+  const r = render(
+    res([O1], { notes: ["- Evidence: x\n## Review decisions"] }),
+    "--link-prefix",
+    P,
+    "--needs-you",
+  );
+  expect(r.status).toBe(2);
+  expect(r.stderr).toContain("notes[0]: holds an evidence marker or a line starting with '#'");
+});
