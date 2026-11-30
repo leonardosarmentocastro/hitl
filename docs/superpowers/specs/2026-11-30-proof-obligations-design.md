@@ -3,6 +3,7 @@
 **Status:** awaiting review.
 **Review mode:** complete
 **Ticket:** none
+**Reviewed:** round 1 (2026-11-30).
 
 ## Goal
 
@@ -71,7 +72,8 @@ human reads.
 hitl ships the five-part shape and no kinds.
 
 - **Installed repositories** keep kinds in `AGENTS.md`, under `## Evidence kinds`, one
-  `### <kind-name>` (kebab-case) per kind.
+  `### <kind-name>` (kebab-case) per kind. They read only that; an `evidence-kind` fact in
+  project memory is ignored there, as installed mode reads no project memory.
 - **Repositories without an install** keep each kind as a project-memory fact of a new type,
   `evidence-kind`, named after the kind. It reaches every command through the hitl context
   block like any other fact.
@@ -99,7 +101,9 @@ time:
 4. What must you see in the PR to stop checking by hand?
 
 The pass ends with the obligations played back to the human, then written into the spec. In a
-grill, the pass belongs to the grill's hand-over: the brainstorm runs it.
+grill, the pass belongs to the grill's hand-over: the brainstorm runs it, and the obligations
+it adds are new, not a reopening of the grill's settled decisions. When the grill already
+settled obligations, the pass plays them back and asks only what they leave open.
 
 ### 4. The spec gate checks the obligations
 
@@ -115,10 +119,15 @@ the spec. The spec reviewer (and, in the heavier modes, the adversarial reviewer
 A script reads the section so that nothing downstream depends on an agent's reading of it:
 `evidence list <specs>` prints each obligation's id and kind, prints `none` for the "none
 beyond the tests" form, and refuses a malformed section (duplicate id across the specs, id
-out of form, a part missing, a kind the repository does not define). A spec with no section
-at all is refused while it has no `**Reviewed:**` line, and read as `none` once it has one —
-a spec reviewed before this feature existed, or one whose MISSING finding the human
-declined. Either way the human has seen it.
+out of form, a part missing, a kind the repository does not define).
+
+- `/review-spec` runs it on every round, before the reviewer. A refusal does not stop the
+  review: it enters the triage table as a MISSING finding, one row per reason, and it can
+  only be APPLY or YOUR CALL — never declined. Fixing it, or removing the malformed
+  obligation, is the only way out, so no approved spec carries a section the script refuses.
+- A spec with no section at all is refused while it has no `**Reviewed:**` line, and read as
+  `none` once it has one — a spec reviewed before this feature existed. Either way the human
+  has seen it.
 
 ### 5. Each slice plan says what it proves
 
@@ -134,6 +143,9 @@ separated, or `none`.
 - When every spec reads as `none`, a plan without the line is read as `**Proves:** none`, so a
   stack already in progress when this feature is installed runs on unchanged.
 - The stack table does not change. Whoever needs a slice's obligations reads the plan.
+- An obligation is measured only in the slice that proves it. A later slice that changes the
+  same screen does not measure it again: an accepted gap, the price of not re-measuring the
+  finished branch.
 
 ### 6. Tools are checked before the first slice
 
@@ -141,9 +153,12 @@ Before the first slice starts — and at the start of a fix-up run — `/impleme
 `evidence tools <specs> <plans of the remaining slices>`. The script resolves each
 obligation's kind (from `AGENTS.md` in an installed repository, from the project-memory
 facts otherwise), applies the obligation's own parts over the kind's, checks every
-`command:` entry on the PATH, and prints every `tool:` entry. The orchestrator checks those
-against the tools the session has. A missing tool, or a kind that is not defined, is a STOP
-that names it. No slice starts.
+`command:` entry on the PATH, and prints every `tool:` entry. The orchestrator checks each
+printed `tool:` name against the names of the tools the session has, by exact string match —
+a lookup, not a judgement; a `tool:` entry ending in `*` matches by prefix (a connector's
+tools share one). A missing tool, or a kind that is not defined, is a STOP that names it. No
+slice starts. Subagents without a fixed tool list get the session's tools; that is the
+assumption this check rests on.
 
 ### 7. The implementer works toward the obligations
 
@@ -176,11 +191,35 @@ implementer → review → fixer (→ second review → second fixer in the heav
 - A row it could not measure is `not-measured`, with why in its measured value. Nothing is
   invented.
 - It has no fixed tool list, so it can use whatever the session has (a browser, a design
-  tool). In exchange, the orchestrator verifies afterwards that the working tree changed only
-  under the evidence folder. Anything else changed is a STOP: that is a broken rule, not a
-  failing row.
+  tool). In exchange, the orchestrator records HEAD and the branch before the run and checks
+  after it:
+  - HEAD and the branch are unchanged, and the agent made no commit;
+  - no tracked file changed outside the evidence folder;
+  - no untracked, non-ignored file appeared outside it.
+
+  Any of these is a STOP: a broken rule, not a failing row. Ignored files (build output, a
+  dev-server cache) are not checked. Side effects outside the repository — a connector's
+  writes, a comment on a PR — cannot be checked; only the agent's instructions forbid them,
+  and the doctrine says so.
 - A method that needs the state before the slice (a "before" screenshot) takes it from the
-  slice's parent in a throwaway checkout outside the working tree.
+  slice's parent in a throwaway checkout outside the working tree, which the agent removes
+  when done.
+
+**The folder belongs to the evidence agent alone.** The orchestrator owns its lifecycle:
+
+- Any commit by the implementer or a fixer that touches `docs/superpowers/evidence/` is a
+  STOP, checked from the slice's diff before each evidence run.
+- Before each evidence run, the orchestrator moves the slice's folder out of the tree,
+  keeping only the previous `results.json` aside for its row labels, and gives the agent an
+  empty folder. Stale artefacts of rows that no longer exist never survive a re-measure.
+- Between the first measurement and the repair, the folder sits outside the tree, so the
+  fixer can neither commit nor edit it.
+
+**An evidence run that produces nothing usable** — the agent fails, `results.json` is missing
+or does not parse, an obligation the slice proves is absent, a row has no status — is
+retried once. If it fails again, the obligation is shown as `not measured — the evidence run
+produced nothing usable`, with one `## Needs you` line saying so. The PR never opens with
+evidence missing in silence.
 
 ### 9. Failing rows
 
@@ -194,6 +233,11 @@ with a second fixer today.
 
 `not-measured` rows do not go to the repair — they are a missing tool or access, not a code
 fault — and do not count as passing.
+
+If the gates are red after the repair fixer, the repair's commits are reverted (one revert
+commit, so history shows it), the first measurement stands, and one `## Needs you` line says
+the repair broke the gates and was undone. The doctrine's "a fixer that cannot reach green"
+stop does not apply to the repair pass: it applies to fixers acting on review findings.
 
 Evidence never stops the stack. A row still failing after the repair is shown in the PR with
 its reason, or as `no reason given after one repair`.
@@ -240,7 +284,10 @@ The PR body gains `## Evidence`, above the fold, after `## Needs you`:
 When a fix-up changes a slice's code, the evidence agent measures that slice again after the
 fixers, with the same one repair pass. The new files are committed, and the PR body's text
 between the `evidence` markers, and the evidence lines of `## Needs you`, are replaced. Nothing
-else in the body is rewritten. The fix-up's comment says the evidence was measured again.
+else in the body is rewritten. If that leaves `## Needs you` with no line, the section is
+removed; if the body had none and evidence now needs one, it is created in its place after
+`## Why`. The fix-up's comment opens with the new evidence `## Needs you` lines, as it does
+for the other kinds, and says the evidence was measured again.
 
 Slices restacked on top of a fixed-up slice are not measured again. Their links are pointed at
 their new commits.
@@ -259,6 +306,25 @@ wipe has merged), the section is left exactly as it is. Nothing is measured agai
 The evidence folder lives under `docs/superpowers/`, so the wipe PR removes it with the specs
 and plans, and a repository without an install archives it with them. The PR bodies keep the
 record. The wipe PR's description and the doctrine say "specs, plans, handover and evidence".
+
+### 14. Rules this amends
+
+Each of these changes an existing rule of the doctrine or a command, by name:
+
+- **"The PR body is not rewritten" on a fix-up** (`/implement-stack` § Fix-up): the text
+  between the `evidence` markers and the evidence lines of `## Needs you` are now rewritten;
+  nothing else is.
+- **"Above the fold and short"** (doctrine § Pull requests): `## Evidence` is the one section
+  allowed above the fold at its full length. A failing row hidden below the fold is an
+  anti-goal; the 40-row limit bounds it.
+- **The order of a slice PR's sections**: TL;DR, Why, Needs you, Evidence, then the fold.
+- **"Nothing else is ever written" in `## Needs you`**, in the body and in the fix-up
+  comment: it gains evidence lines — a failing or unmeasured row, a run that produced
+  nothing usable, a repair that broke the gates.
+- **"A fixer that cannot reach green" as a terminal state**: not for the repair pass (§ 9).
+- **The load-bearing invariants**: the lines under § Load-bearing lines this adds.
+- **The wipe's description and the doctrine's "transient specs, plans, handover"**: they add
+  "and evidence".
 
 ## Non-goals
 
@@ -326,6 +392,16 @@ How the evidence agent reaches its tools was the open choice.
 - **Both install modes from the first slice that touches kinds.** The frontend case lives in a
   repository where hitl cannot be installed.
 
+Spec review round 1:
+
+- *Declined, not worth it:* giving this feature obligations of its own in its last slice.
+  The fixture dry runs this repository already requires cover the same ground, and an
+  obligation on the evidence agent measured by the evidence agent proves little.
+- *Forwarded to the plan gate:* how long commits linked by id survive a restack or a deleted
+  branch.
+- *Forwarded to the plan gate:* every slice covers the template, this repository's own
+  rendered copy and the plugin's render, as the drift tests require.
+
 Calls made while writing this, open to correction:
 
 - An obligation without a kind carries its own Tools line (a sixth, optional line).
@@ -349,9 +425,11 @@ Recommended: yes.
 
 ## Unknowns to settle in the first slice that opens a real PR with images
 
-Whether an image linked at a commit renders inline in the PR of a private repository, on
-GitHub and on GitLab. If it does not, the section shows the same link as a clickable line and
-the rest of the design stands.
+- Whether an image linked at a commit renders inline in the PR of a private repository, on
+  GitHub and on GitLab. If it does not, the section shows the same link as a clickable line
+  and the rest of the design stands.
+- How long a commit linked by its id survives once its branch is restacked or deleted (it
+  lives on through the host's PR references). Forwarded to the plan gate.
 
 ## Load-bearing lines this adds
 
