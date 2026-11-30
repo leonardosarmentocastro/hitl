@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { QUESTIONS } from "./helpers/evidence-pass";
 
 const ROOT = process.cwd();
 
@@ -36,6 +37,15 @@ const REPLACED: [string, string][] = [
 
 describe("/hitl:grill-me", () => {
   const text = grill;
+
+  it("runs the evidence pass after the approach is chosen and before the spec is written", () => {
+    const section = flat(text.slice(text.indexOf("## The evidence pass")));
+    for (const q of QUESTIONS) expect(section).toContain(q);
+    expect(section).toContain("after the approach is chosen and before the spec is written");
+    expect(section).toContain("one question at a time");
+    expect(section).toContain("Both modes run this section");
+    expect(section).toContain("`None beyond the tests.` and one sentence saying why");
+  });
 
   it("is a command with a description", () => {
     expect(text).toMatch(/^---\ndescription: /);
@@ -137,6 +147,14 @@ describe("/hitl:grill-me", () => {
     it("hands over settled decisions and open items", () => {
       expect(section).toContain("Its decisions are settled: do not reopen them.");
       expect(section).toContain("Its open items are the brainstorm's questions.");
+    });
+
+    it("puts the evidence pass in the hand-over", () => {
+      expect(section).toContain("The brainstorm runs § The evidence pass");
+      expect(section).toContain(
+        "the obligations it adds are new, not a reopening of the grill's settled decisions",
+      );
+      expect(section).toContain("plays them back and asks only what they leave open");
     });
 
     it("ends the session when there is nothing to build", () => {
