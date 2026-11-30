@@ -749,6 +749,44 @@ Omit the block when this session is not in a linked worktree (`git rev-parse --g
 
 ## Fix-up
 
+**Before the first `### Slice <N>` section — the tools check.** Run § 0a with every path
+listed under `Spec(s):` and, in place of the `todo` and `branched` rows, the plans of the
+slices that have a section under `## Fix-up`. It creates `<HITL_TMP>` and applies the same
+kinds options, the same session-tool lookup and the same STOPs as before the first slice.
+<!-- hitl:mode no-install -->
+It also keeps the objective of each of those slices, `<HITL_TMP>/objective-<N>.json`, as
+§ 0a item 5 does: kinds in project memory are in no commit, so they are resolved once per run
+and never again.
+<!-- hitl:mode end -->
+No section starts after a STOP. § 0a's cleanup at any STOP and at the end of the run applies
+here too.
+
+**At the start of each section — right after step 1's checkout of the branch, before the
+implementer is spawned.** Record `<previous tip>`: `git rev-parse origin/<branch>`, the value
+step 2 uses too. When the slice's plan proves at least one obligation:
+
+- Run **Freeze the objective** (§ 1) with `<O>` and `<BASE>` both `<previous tip>`.
+<!-- hitl:mode installed -->
+  In a fix-up the objective is taken from the slice's tip before the fix-up, not from its
+  parent: a parent that gained plans or a spec since would stop a slice not yet rebased on it,
+  falsely.
+<!-- hitl:mode no-install -->
+  **Freeze the objective** resolves nothing here: it only records `<O>` and `<BASE>`, and the
+  objective is the copy the tools check above kept at the start of this fix-up run. The
+  objective's text is held to the slice's tip before the fix-up, not to its parent: a parent
+  that gained plans or a spec since would stop a slice not yet rebased on it, falsely.
+<!-- hitl:mode end -->
+  `<P>` stays the commit of the slice's parent, `git rev-parse "<parent>"` with the parent of
+  its stack-table row, so ev4's "before" checkout is still the parent's.
+- Then run **ev2** (§ 1): it moves the slice's evidence folder out of the tree to
+  `<S>/published/` and keeps `<S>/previous-results.json` — nothing is committed; the folder's
+  files show as deleted in the working tree. The folder stays out for the implementer and for
+  every fixer of the section, and the brief of each of them — the implementer's and every
+  fixer's, in both review steps — carries the sentence
+  `The evidence folder <F> is absent on purpose: its files show as deleted. Do not stage, commit or restore them.`
+  The review of the section is not shown the folder either way: `/review-slice` leaves
+  `docs/superpowers/evidence/` out of its diff.
+
 For each `### Slice <N>` section under `## Fix-up`, in order:
 1. `git checkout -q <branch>`. Spawn `implementer` with the plan path and, as the work to
    do, the requested changes from the section (instead of the whole plan). `blocked` → STOP.
@@ -762,18 +800,127 @@ For each `### Slice <N>` section under `## Fix-up`, in order:
    as in 1d. In elaborate or complete mode, then run `/review-slice <handover path> --parent <previous
    tip> --step second --pr <number>` (the slice's PR, from the stack table's
    `open #<number>`) and the fixer on its APPLY rows; the c2 stops apply.
-3. Push (fast-forward). Append the Review decisions to the PR — the comment begins with the mode line for the mode read at the start of that section, as in step e — with
+
+   **2a. The guard — after the last fixer of the section, on every fix-up, for every slice,
+   whether or not the evidence is measured again.** ev1's two calls, on the fix-up's range:
+
+<!-- hitl:mode installed -->
+   ```bash
+   node scripts/hitl/evidence.mjs guard commits --base <previous tip> --head HEAD --folder docs/superpowers/evidence $(sed 's/^/--recorded /' "<HITL_TMP>/evidence-commits")
+   node scripts/hitl/evidence.mjs guard objective --base <previous tip> --head HEAD --specs <every Spec(s): path> --plans <the plan of every row of the stack table> --kinds-file AGENTS.md
+   ```
+<!-- hitl:mode no-install -->
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard commits --base <previous tip> --head HEAD --folder docs/superpowers/evidence $(sed 's/^/--recorded /' "<HITL_TMP>/evidence-commits")
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" guard objective --base <previous tip> --head HEAD --specs <every Spec(s): path> --plans <the plan of every row of the stack table>
+   ```
+<!-- hitl:mode end -->
+
+   Exit 2 from the first is a **STOP** that prints the script's lines: a commit of the
+   fix-up's agents touched the evidence folder (nothing of this section is recorded yet, so
+   any such commit is one of theirs). The second runs for every slice too, whether or not its
+   plan proves an obligation — a slice that proves `none` could otherwise loosen what a later
+   slice is measured against — and its exit 2 is a **STOP** too.
+
+   **2b. Measure again or put back** — only for a slice whose plan proves at least one
+   obligation; any other slice has no folder and goes to step 3. If
+   `git diff --quiet <previous tip> HEAD -- . ':(exclude)docs/superpowers'` exits 1, the
+   fix-up changed the slice's code: run step **ev** from ev1 to ev9, exactly as for a new
+   slice — `<S>/previous-results.json` for its row labels, the one repair pass, the revert on
+   red gates, the retry, the scan, `<S>/evidence.md` and `<S>/needs-you.md`. ev2 is called a
+   second time in this section there: it finds `<S>/published/` in place, moves nothing, and
+   only empties `<F>`. ev9's one `docs(evidence): slice <N>` commit `<E>` replaces the
+   folder's content and is the fix-up's whole evidence record. `<S>/published/` stays until
+   step 3 has replaced the body. Otherwise the code did not change: put the folder back
+   exactly as it was — nothing is committed, the branch never knew it was gone:
+
+   ```bash
+   rmdir "<F>" 2>/dev/null                              # the empty folder ev2 left; it must be empty
+   [ -d "<S>/published" ] && mv "<S>/published" "<F>"   # absent when no evidence was ever committed for this slice
+   git status --porcelain -- "<F>"                      # must print nothing
+   ```
+
+   A line printed by the last command — something was written into the folder, or it is not
+   what HEAD holds — is a **STOP** naming the lines. No evidence commit is made and none is
+   recorded. The PR body is left alone: the commit its links name is still in the branch's
+   history.
+3. Push (fast-forward); the links below need the evidence commit on the host.
+
+   **Replace the evidence in the PR body — only when step 2b measured again.** The new block
+   is `<S>/evidence.md` and the new lines are `<S>/needs-you.md`, as ev9 rendered them at
+   `<E>` — they are not rendered a second time. The old lines are rendered from
+   `<S>/published/results.json`; when there is none (the slice had no evidence commit before
+   this fix-up, or a run stopped before this one), `<S>/old-needs.md` is an empty file, and
+   `splice` still removes the old row lines and `- Evidence: ` notes by their form.
+
+<!-- hitl:mode installed -->
+   ```bash
+   scripts/hitl/pr.sh view <number>    # write its `body` field to <S>/body.md
+   node scripts/hitl/evidence.mjs render --results "<S>/published/results.json" --link-prefix x/ --needs-you > "<S>/old-needs.md"
+   node scripts/hitl/evidence.mjs splice --body "<S>/body.md" --block "<S>/evidence.md" --needs-you "<S>/needs-you.md" --old-needs-you "<S>/old-needs.md" > "<S>/new-body.md"
+   scripts/hitl/pr.sh edit <number> --body-file "<S>/new-body.md"
+   ```
+<!-- hitl:mode no-install -->
+   ```bash
+   "${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" view <number>    # write its `body` field to <S>/body.md
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<S>/published/results.json" --link-prefix x/ --needs-you > "<S>/old-needs.md"
+   node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" splice --body "<S>/body.md" --block "<S>/evidence.md" --needs-you "<S>/needs-you.md" --old-needs-you "<S>/old-needs.md" > "<S>/new-body.md"
+   "${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" edit <number> --body-file "<S>/new-body.md"
+   ```
+<!-- hitl:mode end -->
+
+   Nothing else in the PR body is rewritten: only the text between the evidence markers and the evidence lines of `## Needs you`.
+   On `splice`'s exit 2, do not edit the body: the comment below then says `The evidence in
+   the PR description could not be replaced (<the reason>); the current evidence follows.`
+   and carries `<S>/evidence.md` after the Review decisions. That is never a STOP.
+
+   Append the Review decisions to the PR — the comment begins with the mode line for the mode read at the start of that section, as in step e — with
 <!-- hitl:mode installed -->
    `scripts/hitl/pr.sh comment <number> --body-file <tmp>`.
 <!-- hitl:mode no-install -->
    `"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" comment <number> --body-file <tmp>`.
 <!-- hitl:mode end -->
-   The comment opens with a `## Needs you` block when there is one — the same three kinds of
-   line as in the body — then the Review decisions. The PR body is not rewritten.
+   The comment opens with a `## Needs you` block when there is one — the other kinds of line
+   as in the body, then, when step 2b measured again, the lines of `<S>/needs-you.md`:
+   evidence lines come last, the one order of the section everywhere — then, when step 2b
+   measured again, the line `Evidence was measured again after this fix-up.`, then the Review
+   decisions.
 Then follow `### Restack order`: for each `<B> onto <A> (old parent tip: <sha>)`,
 `git checkout <B> && git rebase --onto <A> <sha>` — the sha is recorded in the handover's
 Fix-up section by the handover agent, never recomputed here. Before ANY force-push, stop
 and ask the human, naming the branch and what will be overwritten.
+
+**Re-link a restacked slice**, after `<B>` has been force-pushed with the human's yes. A
+restacked slice is not measured again: its body is linked to its new evidence commit. You are
+not on `<B>`, so its results are read from the branch, never from the working tree; `<N>` is
+`<B>`'s slice number and `<number>` its PR's. A `git show` that fails means `<B>` has no
+evidence — nothing to re-link. Otherwise `<sha>` is the last commit of `<B>` that touches its
+evidence folder, and every link is built from the file's own `feature` and `slice`, not from
+where the copy lies:
+
+<!-- hitl:mode installed -->
+```bash
+git show <B>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<HITL_TMP>/restack-<N>.json"
+git log -1 --format=%H <B> -- docs/superpowers/evidence/<feature>/slice-<N>/    # <sha>
+node scripts/hitl/evidence.mjs render --results "<HITL_TMP>/restack-<N>.json" --link-prefix "$(scripts/hitl/pr.sh blob-url <sha>)" > "<HITL_TMP>/restack-<N>.md"
+scripts/hitl/pr.sh view <number>    # write its `body` field to <HITL_TMP>/restack-<N>-body.md
+node scripts/hitl/evidence.mjs splice --body "<HITL_TMP>/restack-<N>-body.md" --block "<HITL_TMP>/restack-<N>.md" > "<HITL_TMP>/restack-<N>-new.md"
+scripts/hitl/pr.sh edit <number> --body-file "<HITL_TMP>/restack-<N>-new.md"
+```
+<!-- hitl:mode no-install -->
+```bash
+git show <B>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<HITL_TMP>/restack-<N>.json"
+git log -1 --format=%H <B> -- docs/superpowers/evidence/<feature>/slice-<N>/    # <sha>
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" render --results "<HITL_TMP>/restack-<N>.json" --link-prefix "$("${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" blob-url <sha>)" > "<HITL_TMP>/restack-<N>.md"
+"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" view <number>    # write its `body` field to <HITL_TMP>/restack-<N>-body.md
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" splice --body "<HITL_TMP>/restack-<N>-body.md" --block "<HITL_TMP>/restack-<N>.md" > "<HITL_TMP>/restack-<N>-new.md"
+"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" edit <number> --body-file "<HITL_TMP>/restack-<N>-new.md"
+```
+<!-- hitl:mode end -->
+
+Only `--block` is passed: `## Needs you` is left alone. No comment is posted. A branch the
+human declined to push is not re-linked, and the final report names it.
+
 Then always run `/umbrella-pr` (no `--dry-run`), even when the umbrella exists: it rebuilds
 the wipe branch on the new slice tips — otherwise the wipe PR still sits on the commits from
 before the fix-up, and merging it last would bring them back — and refreshes the umbrella.

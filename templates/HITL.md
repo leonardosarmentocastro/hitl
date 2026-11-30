@@ -530,6 +530,21 @@ with a reason.
   ignored folder is never read. A link to a commit lives as long as the host keeps that
   commit, which hitl does not control; where the image does not render, the caption is the
   link.
+- **Fix-ups measure again.** A fix-up that changes a slice's code measures that slice's evidence again,
+  after its fixers, with the same one repair pass.
+- **The folder during a fix-up.** The evidence folder is out of the tree for the whole fix-up
+  section — moved, never committed as removed: a fix-up that changed no code moves it back and
+  commits nothing. Its agents are told it is absent on purpose, and a commit by anyone but the
+  orchestrator that touches it is a STOP, checked after the fixers of every fix-up.
+<!-- hitl:mode installed -->
+  In a fix-up the objective is frozen from the slice's tip before the fix-up, not from its
+  parent.
+<!-- hitl:mode no-install -->
+  In a fix-up the objective is the copy the fix-up run's own tools check kept, and the
+  objective's text is held to the slice's tip before the fix-up, not to its parent.
+<!-- hitl:mode end -->
+- **Restacked slices are re-linked.** Slices restacked on a fixed-up slice are not measured
+  again: their PR bodies are linked to their new evidence commits.
 
 ## Review gates
 
@@ -606,8 +621,11 @@ repo-specific reviewer context comes from the project memory (its `review-contex
   each, and nothing else is ever written there: a deferred gap the reviewer marked 🟠; "The
   security follow-up did not run for this slice."; an allowed plan edit the implementer made;
   an evidence line — a failing or unmeasured row with its reason, a run that produced nothing
-  usable, a repair that broke the gates. Evidence lines come after the other lines. In a
-  fix-up, the same lines open the comment the fix-up posts.
+  usable, a repair that broke the gates. Evidence lines come after the other lines.
+  In a fix-up, the same lines open the comment the fix-up posts, and the fix-up replaces, in
+  the PR body, only the text between the evidence markers and the evidence lines of
+  `## Needs you` — removing the section when no line is left, creating it after `## Why` when
+  evidence needs one.
 - A slice PR ends with one `<details>` block whose summary is exactly
   `For agents — skip when reviewing`. The label addresses the human; an agent told to read
   the PR body reads the fold. It holds the `Plan:` line and `## Review decisions`.

@@ -205,6 +205,54 @@ describe("the plugin's no-install prompts", () => {
     expect(installedFixup).toContain("always run `/umbrella-pr`");
   });
 
+  it("a fix-up keeps a slice's evidence current", () => {
+    const installed = renderAll(ROOT, THIS_REPO_CHOICES);
+    for (const [text, script, shim] of [
+      [
+        rendered.get("commands/implement-stack.md")!.content,
+        'node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs"',
+        '"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh"',
+      ],
+      [
+        installed.get(".claude/commands/implement-stack.md")!.content,
+        "node scripts/hitl/evidence.mjs",
+        "scripts/hitl/pr.sh",
+      ],
+    ] as const) {
+      const f = text.slice(text.indexOf("## Fix-up"), text.indexOf("## Never"));
+      const i = (s: string) => f.indexOf(s);
+      expect(i("§ 0a")).toBeGreaterThan(-1);
+      expect(i("§ 0a")).toBeLessThan(i("git checkout -q <branch>"));
+      for (const s of [
+        "ev1",
+        "ev2",
+        "<S>/published/results.json",
+        "<S>/evidence.md",
+        "<S>/needs-you.md",
+        "absent on purpose",
+        'rmdir "<F>"',
+        'mv "<S>/published" "<F>"',
+        `${script} guard commits --base <previous tip> --head HEAD --folder docs/superpowers/evidence`,
+        `${script} guard objective --base <previous tip> --head HEAD`,
+        "git show <B>:docs/superpowers/evidence/<feature>/slice-<N>/results.json",
+        "nothing is committed",
+      ])
+        expect(f).toContain(s);
+      expect(i(`${script} guard commits`)).toBeGreaterThan(i("git checkout -q <branch>"));
+      expect(f).not.toContain("`evidence` markers");
+      expect(i("out of the tree")).toBeGreaterThan(-1);
+      expect(i("out of the tree")).toBeLessThan(i("git checkout -q <branch>"));
+      expect(f).toContain("whether or not the evidence is measured again");
+      expect(f).toContain("':(exclude)docs/superpowers'");
+      expect(f).toContain(`${script} splice`);
+      expect(f).toContain(`${shim} view <number>`);
+      expect(f).toContain("Evidence was measured again after this fix-up.");
+      expect(f).toContain("not measured again");
+      expect(i(`${shim} blob-url`)).toBeGreaterThan(-1);
+      expect(f).not.toContain("The PR body is not rewritten.");
+    }
+  });
+
   it("commands/review-plan.md hands over on convergence by the same rules", () => {
     const rp = rendered.get("commands/review-plan.md")!.content;
     for (const s of [

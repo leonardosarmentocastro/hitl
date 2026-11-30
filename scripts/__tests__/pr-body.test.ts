@@ -45,6 +45,9 @@ describe("PR body TL;DR (installed render)", () => {
     expect(slice).toContain("`## Needs you` block");
     // A fix-up posts a comment, not a body: its Needs-you lines open that comment.
     expect(text).toContain("The comment opens with a `## Needs you` block when there is one");
+    expect(text).toContain(
+      "Nothing else in the PR body is rewritten: only the text between the evidence markers and the evidence lines of `## Needs you`.",
+    );
   });
 
   it("the umbrella body is TL;DR bullets, Why and Slices — no Plan line, no Notes, no fold", () => {
@@ -83,6 +86,10 @@ describe("PR body TL;DR (installed render)", () => {
     expect(pr).toContain("`## Evidence`");
     expect(pr).toContain("TL;DR, Why, Needs you, Evidence, then the fold");
     expect(pr).toContain("at its full length");
+    expect(pr).toContain("In a fix-up, the same lines open the comment the fix-up posts");
+    expect(doc).toContain(
+      "A fix-up that changes a slice's code measures that slice's evidence again",
+    );
     // What /hitl:customize may rewrite: from the line after an anchor to the next blank line
     // or the next anchor line.
     const ANCHOR = "<!-- hitl:knob pr-body-sections -->";
