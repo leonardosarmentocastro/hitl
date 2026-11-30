@@ -39,6 +39,11 @@
 //     deliver; --feature and --slice refuse a file that names another slice. --needs-you prints
 //     only the `## Needs you` lines instead: one per failing or unmeasured row (five per
 //     obligation, then a count), then each note as written.
+//   scan --folder <dir> [--env-file <file>]...
+//     Refuse a folder that holds a symbolic link (never followed), or a text file (no NUL byte
+//     in its first 8000 bytes) holding, as a plain substring, a value longer than eight
+//     characters of an env file (`[export ]KEY=VALUE`; quotes removed). The value is never
+//     printed. Exit 0 with no output when the folder is clean.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -92,10 +97,16 @@
 //   evidence: <spec>: O<N>: Tools: '<entry>' — '*' is allowed only as the last character, after at least one other
 //   evidence: <spec>: O<N>: Tools: '<entry>' is not a bare program name
 //   evidence: <spec>: O<N>: Touches: '<path>' must be a repository-relative file outside the evidence folder
+//   evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]
+//   evidence: <results.json>: <where>: <reason>
+//   evidence: --link-prefix: must end with '/'
+//   evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...
+//   evidence: <file>: symlink
+//   evidence: <file>: holds the value of <KEY> from <env file>
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const SECTION = "## Proof obligations";
@@ -118,6 +129,7 @@ const TOOLS_USAGE =
 const EVIDENCE_ROOT = "docs/superpowers/evidence";
 const RENDER_USAGE =
   "evidence: usage: evidence.mjs render --results <results.json> --link-prefix <url prefix> [--objective <tools json>] [--feature <feature> --slice <N>] [--needs-you]";
+const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const OPEN_MARK = "<!-- evidence -->";
 const CLOSE_MARK = "<!-- /evidence -->";
 const MAX_ROWS = 40;
@@ -1075,6 +1087,84 @@ function render(argv) {
   return { code: 0, out: evidenceBlock(results, prefix) };
 }
 
+/**
+ * The values of an env file: `[export ]KEY=VALUE` lines, `#` and blank lines skipped,
+ * whitespace around key and value and one pair of quotes around the value removed.
+ */
+function envValues(text) {
+  const values = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$/);
+    if (!m) continue;
+    let value = m[2].trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0])
+      value = value.slice(1, -1);
+    values.push({ key: m[1], value });
+  }
+  return values;
+}
+
+/** Every file and symbolic link under `dir`, sorted, links never followed. */
+function walk(dir) {
+  const found = [];
+  for (const name of readdirSync(dir).sort()) {
+    const path = join(dir, name);
+    const st = lstatSync(path);
+    if (st.isSymbolicLink()) found.push({ path, link: true });
+    else if (st.isDirectory()) found.push(...walk(path));
+    else if (st.isFile()) found.push({ path, link: false });
+  }
+  return found;
+}
+
+/** Refuse an evidence folder that holds a symlink, or a text file with a value of an env file. */
+function scan(argv) {
+  let args;
+  try {
+    args = readArgs(argv, { single: ["folder", "env-file"], lists: [], flags: [] });
+  } catch (e) {
+    if (e instanceof UsageError) return { code: 2, err: [SCAN_USAGE] };
+    throw e;
+  }
+  const folders = args.single.folder ?? [];
+  const envFiles = args.single["env-file"] ?? [];
+  if (
+    args.positional.length > 0 ||
+    folders.length !== 1 ||
+    !existsSync(folders[0]) ||
+    !envFiles.every((f) => existsSync(f))
+  )
+    return { code: 2, err: [SCAN_USAGE] };
+  const secrets = envFiles.flatMap((file) =>
+    envValues(readFileSync(file, "utf8"))
+      .filter(({ value }) => value.length > 8)
+      .map(({ key, value }) => ({ key, value, file })),
+  );
+  const errors = [];
+  const top = lstatSync(folders[0]);
+  const entries = top.isSymbolicLink()
+    ? [{ path: folders[0], link: true }]
+    : top.isDirectory()
+      ? walk(folders[0])
+      : [{ path: folders[0], link: false }];
+  for (const { path, link } of entries) {
+    if (link) {
+      errors.push(`evidence: ${path}: symlink`);
+      continue;
+    }
+    const bytes = readFileSync(path);
+    if (bytes.subarray(0, 8000).includes(0)) continue;
+    const text = bytes.toString("utf8");
+    for (const { key, value, file } of secrets)
+      if (text.includes(value))
+        errors.push(`evidence: ${path}: holds the value of ${key} from ${file}`);
+  }
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: "" };
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   const result =
@@ -1086,12 +1176,14 @@ function main(argv) {
           ? tools(rest)
           : sub === "render"
             ? render(rest)
-            : {
-                code: 2,
-                err: [
-                  `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
-                ],
-              };
+            : sub === "scan"
+              ? scan(rest)
+              : {
+                  code: 2,
+                  err: [
+                    `evidence: unknown subcommand '${sub ?? ""}' — the subcommands are listed at the top of evidence.mjs`,
+                  ],
+                };
   if (result.code === 0) process.stdout.write(result.out);
   else process.stderr.write(`${result.err.join("\n")}\n`);
   process.exit(result.code);
