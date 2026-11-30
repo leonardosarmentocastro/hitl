@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { writeFact } from "../../runtime/memory.mjs";
 
 const SCRIPT = join(process.cwd(), "templates/scripts/evidence.mjs");
 const DIR = mkdtempSync(join(tmpdir(), "evidence-list-"));
@@ -206,5 +207,99 @@ describe("evidence list — obligations", () => {
     const p = spec(section(ob("O1", "T", FULL)));
     writeFileSync(p, readFileSync(p, "utf8").replace(/\n/g, "\r\n"));
     expectOk(list(p), "O1\t-\tT\n");
+  });
+});
+
+const KIND =
+  "- **Method:** Screenshot the screen and read each element's computed style.\n- **Pass rule:** every value equal.\n- **Artefact:** before and after screenshots, one table row per element.\n- **Tools:** command: node, tool: mcp__figma__*\n- **Applies when:** any change to a screen.\n- **Touches:** next-env.d.ts\n";
+const agents = (body: string) => {
+  const p = join(mkdtempSync(join(tmpdir(), "kinds-")), "AGENTS.md");
+  writeFileSync(p, body);
+  return p;
+};
+const byKind = () =>
+  spec(section(ob("O1", "Settings matches", { Kind: "figma-match", Claim: "c", Reference: "r" })));
+const USAGE =
+  "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
+
+describe("evidence list — kinds", () => {
+  it("fills Method, Pass rule and Artefact from a kind in AGENTS.md", () => {
+    const k = agents(
+      `# A\n\n## Evidence kinds\n\n### figma-match\n\n${KIND}\n## Local gates\n\n### not-a-kind\n`,
+    );
+    expectOk(list("--kinds-file", k, byKind()), "O1\tfigma-match\tSettings matches\n");
+  });
+
+  it("refuses a kind the repository does not define, naming where it looked", () => {
+    const p = byKind();
+    const k = agents("# A\n\n## Local gates\n");
+    expectRefused(
+      list("--kinds-file", k, p),
+      `evidence: O1: kind 'figma-match' is not defined in ${k}`,
+    );
+    expectRefused(
+      list("--kinds-file", "/nope/AGENTS.md", p),
+      "evidence: O1: kind 'figma-match' is not defined in /nope/AGENTS.md",
+    );
+    expectRefused(
+      list(p),
+      "evidence: O1: kind 'figma-match' is not defined in this repository (no kinds source given)",
+    );
+  });
+
+  it("still needs the parts neither the obligation nor the kind gives", () => {
+    const k = agents("## Evidence kinds\n\n### figma-match\n\n- **Method:** m\n");
+    const p = spec(section(ob("O1", "T", { Kind: "figma-match", Claim: "c", "Pass rule": "p" })));
+    expectRefused(
+      list("--kinds-file", k, p),
+      "evidence: O1: missing part 'Reference'",
+      "evidence: O1: missing part 'Artefact'",
+    );
+  });
+
+  it("refuses a kind heading that is not kebab-case and a kind defined twice", () => {
+    const k = agents(
+      `## Evidence kinds\n\n### Figma Match\n\n${KIND}\n### a-kind\n\n${KIND}\n### a-kind\n\n${KIND}`,
+    );
+    expectRefused(
+      list("--kinds-file", k, spec(NONE)),
+      `evidence: ${k}: kind heading '### Figma Match' is not kebab-case`,
+      `evidence: ${k}: kind 'a-kind' defined more than once`,
+    );
+  });
+
+  it("reads kinds from evidence-kind facts written by the memory module, and no other fact", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kinds-dir-"));
+    writeFact(dir, {
+      name: "figma-match",
+      description: "Design match",
+      type: "evidence-kind",
+      body: KIND,
+    });
+    writeFact(dir, { name: "other-kind", description: "A quirk", type: "quirk", body: KIND });
+    expectOk(list("--kinds-dir", dir, byKind()), "O1\tfigma-match\tSettings matches\n");
+    const p = spec(section(ob("O1", "T", { Kind: "other-kind", Claim: "c", Reference: "r" })));
+    expectRefused(
+      list("--kinds-dir", dir, p),
+      `evidence: O1: kind 'other-kind' is not defined in ${dir}`,
+    );
+    expectRefused(
+      list("--kinds-dir", join(dir, "absent"), p),
+      expect.stringContaining("is not defined in"),
+    );
+  });
+
+  it("refuses both kinds options together", () => {
+    expectRefused(list("--kinds-file", "a", "--kinds-dir", "b", spec(NONE)), USAGE);
+  });
+
+  it("a single option needs a value; an empty string is one", () => {
+    expectRefused(list(byKind(), "--kinds-file"), USAGE); // the last argument
+    expectRefused(list("--kinds-file", "--kinds-dir", "b", byKind()), USAGE); // the next argument is an option, not a value
+    // "" is a value: a directory that does not exist, so no kinds — a refusal of the subcommand's, not a usage error
+    expectRefused(
+      list("--kinds-dir", "", byKind()),
+      expect.stringContaining("O1: kind 'figma-match' is not defined in"),
+    );
   });
 });

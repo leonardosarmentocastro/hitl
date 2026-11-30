@@ -5,6 +5,12 @@
 //   list [--kinds-file <path> | --kinds-dir <dir>] <spec>...
 //     Print one line per obligation, `O<N>\t<kind or ->\t<heading>`, specs in argument order and
 //     obligations in document order; `none` when every spec is in the "none" form.
+//     --kinds-file: the kinds are the `### <kind-name>` (kebab-case) blocks under the file's
+//       `## Evidence kinds` heading (an installed repository's AGENTS.md).
+//     --kinds-dir: the kinds are the project-memory facts of the directory (every `*.md` but
+//       MEMORY.md) whose frontmatter says `metadata.type: evidence-kind`; the fact's `name` is
+//       the kind's, its body holds the bullets.
+//     A missing file, heading or directory is no kinds. At most one kinds source.
 //
 // Grammar. Every line loses a trailing `\r` and trailing spaces before it is matched. Lines
 // inside a fenced block (a line starting with three backticks or `~~~`, to the next such line)
@@ -19,6 +25,9 @@
 //     obligation's parts: Kind, Claim, Reference, Method, Pass rule, Artefact, Tools; it needs
 //     Claim, Reference, Method, Pass rule and Artefact. A part with empty text is missing.
 //   ids — unique across every spec given.
+//   kind — parts Method, Pass rule, Artefact, Tools, Applies when, Touches. An obligation that
+//     names a kind takes Method, Pass rule, Artefact and Tools from it where it does not write
+//     them itself; Claim and Reference are never taken from a kind.
 //
 // Exit 0: the result on stdout, nothing on stderr. Exit 2: one line per reason on stderr,
 // nothing on stdout; every reason found in the run is printed.
@@ -34,9 +43,13 @@
 //   evidence: O<N>: missing part '<Part>'
 //   evidence: O<N>: unknown part '<name>'
 //   evidence: O<N>: part '<Part>' written twice
+//   evidence: O<N>: kind '<name>' is not defined in <kinds file, kinds dir, or "this repository (no kinds source given)">
+//   evidence: <kinds file>: kind heading '<the line>' is not kebab-case
+//   evidence: <kinds source>: kind '<name>' defined more than once
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const SECTION = "## Proof obligations";
 const NONE = "None beyond the tests.";
@@ -44,6 +57,11 @@ const HEADING = /^### O([1-9][0-9]*) — (\S.*)$/;
 const BULLET = /^- \*\*([^*]+):\*\*(?: (.*))?$/;
 const OBLIGATION_PARTS = ["Kind", "Claim", "Reference", "Method", "Pass rule", "Artefact", "Tools"];
 const REQUIRED = ["Claim", "Reference", "Method", "Pass rule", "Artefact"];
+const KIND_PARTS = ["Method", "Pass rule", "Artefact", "Tools", "Applies when", "Touches"];
+const FROM_KIND = ["Method", "Pass rule", "Artefact", "Tools"];
+const KINDS_SECTION = "## Evidence kinds";
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const NO_SOURCE = "this repository (no kinds source given)";
 const LIST_USAGE =
   "evidence: usage: evidence.mjs list [--kinds-file <path> | --kinds-dir <dir>] <spec>...";
 
@@ -188,9 +206,130 @@ function readSpecs(paths) {
   return { specs, ids: [...where.keys()], errors };
 }
 
+/** The frontmatter fields of a project-memory fact (`metadata.type` nested), or null. */
+function frontmatter(text) {
+  const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  if (lines[0] !== "---") return null;
+  const end = lines.indexOf("---", 1);
+  if (end === -1) return null;
+  const fields = {};
+  let inMetadata = false;
+  for (const line of lines.slice(1, end)) {
+    if (line === "metadata:") {
+      inMetadata = true;
+      continue;
+    }
+    const nested = line.match(/^\s+([a-z]+):\s?(.*)$/);
+    if (nested && inMetadata) {
+      fields[`metadata.${nested[1]}`] = nested[2].trim();
+      continue;
+    }
+    const top = line.match(/^([a-z]+):\s?(.*)$/);
+    if (top) {
+      inMetadata = false;
+      fields[top[1]] = top[2].trim();
+    }
+  }
+  return { fields, body: lines.slice(end + 1).map((l) => l.replace(/ +$/, "")) };
+}
+
+/**
+ * The kinds this repository defines: the `### <name>` blocks under `## Evidence kinds` of
+ * `kindsFile`, or the `evidence-kind` facts of `kindsDir`. A missing file, heading or
+ * directory is no kinds.
+ */
+function readKinds({ kindsFile, kindsDir }) {
+  const kinds = new Map();
+  const errors = [];
+  const add = (source, name, parts) => {
+    if (kinds.has(name)) errors.push(`evidence: ${source}: kind '${name}' defined more than once`);
+    else kinds.set(name, parts);
+  };
+  if (kindsFile !== undefined) {
+    const source = kindsFile;
+    if (existsSync(kindsFile))
+      for (const { body } of sectionsOf(readLines(kindsFile), KINDS_SECTION)) {
+        const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
+        headings.forEach(([line, at], k) => {
+          const name = line.slice(4).trim();
+          if (!KEBAB.test(name)) {
+            errors.push(`evidence: ${kindsFile}: kind heading '${line}' is not kebab-case`);
+            return;
+          }
+          const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
+          add(source, name, parseBullets(body.slice(at + 1, end), KIND_PARTS).parts);
+        });
+      }
+    return { source, kinds, errors };
+  }
+  if (kindsDir !== undefined) {
+    const source = kindsDir;
+    let files = [];
+    try {
+      files = readdirSync(kindsDir).sort();
+    } catch {
+      files = [];
+    }
+    for (const file of files) {
+      if (!file.endsWith(".md") || file === "MEMORY.md") continue;
+      let text;
+      try {
+        text = readFileSync(join(kindsDir, file), "utf8");
+      } catch {
+        continue;
+      }
+      const fact = frontmatter(text);
+      if (!fact || fact.fields["metadata.type"] !== "evidence-kind" || !fact.fields.name) continue;
+      add(source, fact.fields.name, parseBullets(fact.body, KIND_PARTS).parts);
+    }
+    return { source, kinds, errors };
+  }
+  return { source: NO_SOURCE, kinds, errors };
+}
+
 /** One line per part the obligation needs and does not have, in the order of REQUIRED. */
 function missingParts(id, parts) {
   return REQUIRED.filter((p) => !parts[p]).map((p) => `evidence: ${id}: missing part '${p}'`);
+}
+
+/**
+ * Every obligation of `specs` with its kind applied: the obligation's parts over the kind's;
+ * Claim and Reference are never taken from a kind.
+ */
+function resolveAll(specs, opts) {
+  const read = readSpecs(specs);
+  const { source, kinds, errors: kindErrors } = readKinds(opts);
+  const errors = [...read.errors, ...kindErrors];
+  const obligations = [];
+  for (const o of read.specs.flatMap((s) => s.obligations)) {
+    const kindName = o.parts.Kind || null;
+    let parts = { ...o.parts };
+    let touches = "";
+    if (kindName !== null) {
+      const kind = kinds.get(kindName);
+      if (!kind) {
+        errors.push(`evidence: ${o.id}: kind '${kindName}' is not defined in ${source}`);
+        continue;
+      }
+      for (const name of FROM_KIND) if (!parts[name] && kind[name]) parts[name] = kind[name];
+      touches = kind.Touches ?? "";
+    }
+    errors.push(...missingParts(o.id, parts));
+    obligations.push({
+      id: o.id,
+      spec: o.spec,
+      heading: o.heading,
+      kind: kindName,
+      claim: parts.Claim ?? "",
+      reference: parts.Reference ?? "",
+      method: parts.Method ?? "",
+      passRule: parts["Pass rule"] ?? "",
+      artefact: parts.Artefact ?? "",
+      tools: parts.Tools ?? "",
+      touches,
+    });
+  }
+  return { obligations, errors };
 }
 
 /**
@@ -233,15 +372,19 @@ function list(argv) {
     if (e instanceof UsageError) return { code: 2, err: [LIST_USAGE] };
     throw e;
   }
-  if (args.positional.length === 0) return { code: 2, err: [LIST_USAGE] };
-  const { specs, ids, errors } = readSpecs(args.positional);
-  const obligations = specs.flatMap((s) => s.obligations);
-  for (const o of obligations) errors.push(...missingParts(o.id, o.parts));
+  const files = args.single["kinds-file"] ?? [];
+  const dirs = args.single["kinds-dir"] ?? [];
+  if (args.positional.length === 0 || files.length + dirs.length > 1)
+    return { code: 2, err: [LIST_USAGE] };
+  const { obligations, errors } = resolveAll(args.positional, {
+    kindsFile: files[0],
+    kindsDir: dirs[0],
+  });
   if (errors.length > 0) return { code: 2, err: errors };
-  if (ids.length === 0) return { code: 0, out: "none\n" };
+  if (obligations.length === 0) return { code: 0, out: "none\n" };
   return {
     code: 0,
-    out: obligations.map((o) => `${o.id}\t${o.parts.Kind || "-"}\t${o.heading}\n`).join(""),
+    out: obligations.map((o) => `${o.id}\t${o.kind ?? "-"}\t${o.heading}\n`).join(""),
   };
 }
 
