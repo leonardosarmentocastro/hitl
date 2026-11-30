@@ -1,6 +1,7 @@
 # Tag export — slice 1: export one tag (FIXTURE)
 
 **Owns:** export one tag's expenses as a CSV file.
+**Proves:** none
 
 **Reviewed:** grandfathered (2026-09-06).
 

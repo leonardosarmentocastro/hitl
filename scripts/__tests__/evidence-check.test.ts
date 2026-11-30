@@ -181,4 +181,15 @@ describe("evidence check", () => {
       [usage],
     );
   });
+  it("every fixture plan carries the line in its header block", () => {
+    const dir = join(ROOT, "templates/claude/fixtures");
+    const plans = [
+      "plans/2026-09-06-spec-fixture-slice-1-schema.md",
+      "plans/2026-09-06-spec-fixture-slice-2-api.md",
+      "slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
+    ].map((f) => join(dir, f));
+    const r = run([spec(ob(1))], plans);
+    expect(r.stderr).not.toContain("no '**Proves:**' line");
+    expect(r.stderr).toContain("proves O9, which no spec declares");
+  });
 });

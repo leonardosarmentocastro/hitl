@@ -53,11 +53,27 @@ mkdir -p .claude/reviews
 OUT=.claude/reviews/$(date +%Y-%m-%d-%H%M%S)-$FEATURE-plan.md
 ```
 
+Check the proof-obligation assignment first, on every round: a script reads the
+`## Proof obligations` section of every spec in `$SPECS` and the `**Proves:**` line of every
+plan's header block in `$PLANS`, so that nothing downstream depends on an agent's reading of
+them. In a fixture dry run `$SPECS` and `$PLANS` are the scratch copies' paths.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" check --specs $SPECS --plans $PLANS
+```
+
+- Exit 0 → keep its stdout (one line per plan: the plan and the ids it proves, or `none`).
+- Exit 2 → A refusal does not stop the review. Keep every stderr line for step 3; the
+  reviewer still runs.
+
+The lines kept are those of the latest run; each run replaces the previous run's.
+
 Spawn `hitl:plan-reviewer` with this brief, the hitl context block, and nothing else:
 
 > Review the plans of feature `<FEATURE>`: <one plan path per line>. Umbrella spec(s):
 > <paths>. Write your review to `<OUT>`. Forwarded from the spec gate: <the items, or
-> "none">. Reply with at most three lines.
+> "none">. Proof-obligation check: <the script's output lines, or its refusal lines>. Reply
+> with at most three lines.
 
 followed by the hitl context block, verbatim.
 
@@ -81,6 +97,14 @@ spec's Decisions section — `- **Bubbled up from plan review (round <N+1>)** �
 and why>` — and do NOT reopen `/hitl:review-spec`. If it is a design decision it is YOUR CALL and
 the human answers it here.
 
+**Script refusals.** The refusal lines kept from § 1's proof-obligation check enter the table
+too: one row per refusal line, 🔴, Location the plan's `**Proves:**` line
+(`§Proof obligations` for a line naming a spec), the line's reason as the finding. A reviewer
+finding that says the same is merged into that row. Type MISSING for "no plan proves it" and for a
+plan without the line; CONFLICTS for any other line naming a plan or an id. A line naming a
+spec is a spec gap and follows **Bubble-up**. Its verdict is APPLY or YOUR CALL, never a
+DECLINE. Fixing the `**Proves:**` lines (or the spec) is the only way out.
+
 **Wrong gate** items are recorded in the plan's `## Review decisions` section (create at the
 end of the plan) as *forwarded to the code gate: <item>*.
 
@@ -91,7 +115,11 @@ does not refuse the next turn-end; round 2 reviews it with the rest.
 ## 4. Fold in and record
 
 Apply every APPLY and answered YOUR CALL. Record declines in each affected plan's
-`## Review decisions`. Commit:
+`## Review decisions`.
+
+Before the commit, run § 1's proof-obligation check again. While it still refuses, the
+remaining lines are the same question, asked again on the spot, not a new round. Commit only
+when the script exits 0. Commit:
 
 ```bash
 git add docs/superpowers && git commit -m "docs(plan): fold in plan review round <N+1>"
@@ -109,6 +137,16 @@ One is too few, two is good, three is too many:
   runs until the human resolves it.
 
 ## 6. Hand back
+
+First, before the handover, run § 1's proof-obligation check once more:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" check --specs $SPECS --plans $PLANS
+```
+
+Exit 2 → print its lines and treat them as an accepted, unresolved blocker: do not run the
+handover; stop and say the human must resolve it. In a fixture dry run the call takes the
+scratch copies' paths.
 
 Report rounds, counts, bubbled-up items and forwarded items. If the loop converged with no
 accepted, unresolved blocker, run the handover now: mode `start` only if no `*-slice-*` branch

@@ -139,4 +139,42 @@ describe("the plan gate", () => {
     ])
       expect(text).toContain("never its `**Proves:**` line");
   });
+  it("/review-plan runs the check before the reviewer and before the handover, in both modes", () => {
+    const cases = [
+      [
+        installed.get(".claude/commands/review-plan.md")!.content,
+        "node scripts/hitl/evidence.mjs check --specs $SPECS --plans $PLANS",
+      ],
+      [
+        plugin.get("commands/review-plan.md")!.content,
+        'node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" check --specs $SPECS --plans $PLANS',
+      ],
+    ];
+    for (const [text, call] of cases) {
+      const first = text.indexOf(call);
+      expect(first).toBeGreaterThan(text.indexOf("## 1. Run the reviewer"));
+      expect(first).toBeLessThan(text.indexOf("Spawn `"));
+      expect(text.indexOf(call, text.indexOf("## 6. Hand back"))).toBeGreaterThan(-1);
+      expect(text).toContain("Proof-obligation check:");
+      for (const s of [
+        "A refusal does not stop the review.",
+        "Its verdict is APPLY or YOUR CALL, never a DECLINE.",
+        "Commit only when the script exits 0.",
+      ])
+        expect(flat(text)).toContain(s);
+    }
+  });
+
+  it("the plan reviewer checks the line in both modes", () => {
+    for (const text of [
+      installed.get(".claude/agents/plan-reviewer.md")!.content,
+      plugin.get("agents/plan-reviewer.md")!.content,
+    ])
+      for (const s of [
+        "`**Proves:**`",
+        "Proof-obligation check:",
+        "the slice after which its claim is true",
+      ])
+        expect(text).toContain(s);
+  });
 });

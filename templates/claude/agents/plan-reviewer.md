@@ -80,6 +80,21 @@ existing repository before asserting it is wrong. Few and targeted; cite what yo
   later one. Slices are sized by capability; never recommend splitting for width.
 - **DEFERRED** — do not use at plan review; ordering problems are MIS-SLICED here.
 
+**Proof obligations.** Read the `## Proof obligations` section of each spec and the
+`**Proves:**` line of each plan's header block (the lines between the `#` title and the first
+`##`; a line quoted lower does not count). Every obligation is proved by exactly one slice:
+the slice after which its claim is true.
+
+- **MISSING** — an obligation no plan proves; a plan without the line while a spec declares
+  obligations.
+- **CONFLICTS** — an obligation two plans prove; an id no spec declares, including any id when
+  every spec says `None beyond the tests.`; an obligation assigned to a slice that is not the
+  slice after which its claim is true (the claim is not yet true when that slice merges, or
+  was already true after an earlier one).
+- The brief's `Proof-obligation check:` lines are the script's reading: report each refusal
+  under its type as 🔴, never drop one, and do not contradict the script about what a line
+  says.
+
 <!-- hitl:knob severities -->
 Severity: 🔴 blocker · 🟠 major · 🟡 minor.
 
