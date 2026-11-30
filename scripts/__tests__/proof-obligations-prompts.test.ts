@@ -167,6 +167,42 @@ describe("the plan gate", () => {
     }
   });
 
+  it("/review-plan's check reads the right set, every run, and stops on what it cannot read", () => {
+    const cases = [
+      [
+        installed.get(".claude/commands/review-plan.md")!.content,
+        "node scripts/hitl/evidence.mjs list --kinds-file AGENTS.md $SPECS",
+      ],
+      [
+        plugin.get("commands/review-plan.md")!.content,
+        'node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>" $SPECS',
+      ],
+    ];
+    for (const [text, list] of cases) {
+      const t = flat(text);
+      expect(text.indexOf(list, text.indexOf("## 4. Fold in and record"))).toBeGreaterThan(-1);
+      for (const s of [
+        "`SPECS` is then only the spec(s) the human names for the chosen key, never every spec on the branch",
+        "Every run of the check — § 1, § 4 and § 6 — first recomputes `$SPECS` and `$PLANS` with step 0's commands (in a fixture dry run, the scratch copies' current paths)",
+        "When the fold-in edited a spec's `## Proof obligations` section, § 4's re-check and § 6's check also run the spec gate's `evidence list` call",
+        "Its refusals are treated like the check's: one 🔴 row each, APPLY or YOUR CALL, no commit and no handover while it refuses.",
+        "A refusal line that names no plan, id or obligation (the usage line, an unknown subcommand, `cannot be read`) is a 🔴 BREAKS row whose Location is the command's own check call; it stops the handover like any other.",
+        "Any exit other than 0 or 2 (a crash, a missing script) is a stop, never a pass: report it, and commit nothing and hand nothing over.",
+      ])
+        expect(t).toContain(s);
+    }
+  });
+
+  it("/review-spec stops on an exit other than 0 or 2, in both modes", () => {
+    for (const text of [
+      installed.get(".claude/commands/review-spec.md")!.content,
+      plugin.get("commands/review-spec.md")!.content,
+    ])
+      expect(flat(text)).toContain(
+        "Any other exit (a crash, a missing script) → a stop, never a pass: print it, review nothing, commit nothing and hand nothing over.",
+      );
+  });
+
   it("the plan reviewer checks the line in both modes", () => {
     for (const text of [
       installed.get(".claude/agents/plan-reviewer.md")!.content,

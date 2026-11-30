@@ -123,6 +123,8 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>" "$
 
 - Exit 0 → nothing to triage from the script.
 - Exit 2 → A refusal does not stop the review. Keep every stderr line for step 3.
+- Any other exit (a crash, a missing script) → a stop, never a pass: print it, review nothing,
+  commit nothing and hand nothing over.
 
 This section only defines the check; it runs where it is called. § 1 and § 1E each open with
 it, so it runs once at the start of every round, before the reviewer is spawned. It also runs
