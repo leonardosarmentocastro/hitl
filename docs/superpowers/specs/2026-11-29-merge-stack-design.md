@@ -141,6 +141,35 @@ Cut by capability, as the original's four slices were, each a thread a test can 
 
 Slices 1 to 3 already merge a clean stack end to end; slice 4 adds self-repair.
 
+## Decisions and declined alternatives
+
+Settled after the builder check; these are the design's calls, not the operator's.
+
+- **Script contract:** the original's CLI is kept: `preflight`, `next`, `wait`, `continue`, `job-log`,
+  `fixed`, each printing one JSON step with `kind` and `message` (`wait`, `conflict`, `red`,
+  `pause-drafts`, `handover`, `done`, `failed`). The scripts decide state; the command text decides
+  judgement (resolving a conflict, reading a log, wording a hand-over). The push notification is sent
+  from the command text with Claude's `PushNotification` tool, never from a script.
+- **Where the stack comes from:** the table only (order, MR numbers). Branch names and head SHAs of
+  merged slices come from each MR's own record (`source_branch` and `sha` survive a merged MR and its
+  deleted branch). The table `/hitl:umbrella-pr` writes was checked against the handover agent's
+  template: `| slice | title | PR |`, a `—` for a slice with no MR yet.
+- **Test support:** real temporary git repos for restack and check tests; the in-process fake GitLab
+  starts with what slice 1 reads (MRs, notes, a branch-prefix list) and grows with each slice
+  (merge with squash, retarget, pipelines, 405). It is not ported wholesale up front.
+- **Gates:** read from hitl project memory through the context script already used by the other
+  commands; `/hitl:merge-stack` runs with `--require no-install,host,gates`, so a project with no
+  confirmed gates goes through the existing "confirm them now" step before anything runs.
+- **"Approved" and "green":** approved is GitLab's own approval-rule state for the MR; green is the
+  pipeline's overall status `success` for the head SHA. A pipeline that is `canceled` or `skipped`
+  is a hand-over (nothing failed to fix), except on the wipe MR; `manual` or no pipeline waits, and
+  60 minutes after the push is a hand-over.
+- **The two `continue` bugs** (skipped pipeline, deleted file) are discovery work in slice 4: the
+  plan reconstructs them from the original code and its tests; one that cannot be reproduced is
+  handled as an explicit hand-over with its own message, and said so in the PR.
+- **Declined:** adding merge or rebase to the PR shim; porting the whole fake GitLab in slice 1;
+  repairing the stack table or a description from the command.
+
 ## Left to the builder
 
 The module layout under `runtime/merge-stack/`; how to port the original's `node --test` files and
