@@ -2,6 +2,7 @@
 
 **Review mode:** elaborate
 **Ticket:** none
+**Reviewed:** round 1 (2026-11-29).
 
 ## Why
 
@@ -26,8 +27,9 @@ runs reported fixed.
   a self-hosted GitLab (`GITLAB_URL`), through the plugin's existing host rules.
 - Each failure in the table under *What the six runs taught* is fixed.
 
-**Success:** all MRs merged, a proof comment on the umbrella, a summary in the session, and the
-operator touched it only to answer a real question.
+**Success:** all MRs merged, a proof comment on the umbrella and a summary in the session; a clean,
+approved, non-draft stack goes from the first `next` to `done` with no step that asks the operator
+anything.
 
 ## Non-goals
 
@@ -98,10 +100,20 @@ Per the doctrine the wipe MR merges "last — after every slice, before the umbr
    hand-over naming the slice). Checks: slice 1 targets the feature branch, slice k targets slice
    k−1's branch, or the feature branch once k−1 merged; merged slices are a prefix; a draft anywhere
    in the stack pauses and lists it; a missing approval on an open slice or the umbrella is a
-   hand-over; the wipe MR, when present and open, is an expected part of the stack. Read or start the
-   run record. `--dry-run` prints the plan and the writes a run would make, and writes nothing.
-1. **Restack on the base**, once, before the first merge, with the baseline fork points and
-   fingerprint checks of the original (zero-context `git patch-id --stable`).
+   hand-over; the wipe MR, found by its exact head branch, is an expected part of the stack when
+   open, is skipped when already merged (a resume), and is a hand-over when closed or listed twice.
+   **Project facts:** preflight reads what the API shows (squash setting, protected branches, the
+   approval-reset setting) and hands over before the first write when a fact the run relies on does
+   not hold: squash assumed, the feature and slice branches not protected against force-push. A
+   setting the token cannot read (403) is recorded in the run record as unverified, not guessed; an
+   approval reset surfaces later as a merge refusal, which is already a hand-over. Read the run record
+   if one exists; the first real `next` creates it (a dry run never writes). `--dry-run` prints the plan
+   and the writes a run would make, and writes nothing.
+1. **Restack on the base**, once, before the first merge: the feature branch is rebased onto the base,
+   then every open slice bottom up with `rebase --onto <its parent's new head> <its baseline fork
+   point>`, each pushed with `--force-with-lease`, each checked against the baseline patch-id
+   fingerprint recorded for it (zero-context `git patch-id --stable`; the baseline is written to the
+   run record before any push). The base moving after this point is handled only at step 4.
 2. **Per slice, bottom up:** wait for green (a green tree already recorded counts); merge through the
    API with the head SHA; poll until merged; **check** the feature branch's tree equals the slice's
    head tree; restack and retarget the next MR with `rebase --onto <feature branch> <merged head>`.
@@ -109,8 +121,13 @@ Per the doctrine the wipe MR merges "last — after every slice, before the umbr
    retarget it, merge it. Its commit carries `[skip ci]`, so it has no pipeline: a missing or skipped
    pipeline on it is not a wait and not a hand-over. It gets no fix attempts. Merged before the
    umbrella, so the feature branch holds no transient docs when it reaches the base.
-4. **The umbrella:** rebase the feature branch onto the base if the base moved (fingerprint
-   check), wait for the umbrella's own pipeline, merge it, run the **final check** against the merge
+4. **The umbrella:** before the wipe merges, wait for the umbrella's own pipeline to be green on the
+   feature head (it is the only pipeline that sees the whole stack against the base). After the wipe
+   merges, that green still stands only if the wipe changed nothing outside `docs/superpowers/`
+   (checked by diffing the pre-wipe and current heads); anything else is a hand-over. With no wipe
+   MR, the umbrella's pipeline on its current head gates as usual. Then rebase the feature branch
+   onto the base if the base moved (fingerprint check; a rebase pushes a new head, so it needs a
+   fresh pipeline and the rule above no longer applies), merge it, run the **final check** against the merge
    commit (base tree = feature tree → done; same change fingerprint with other commits landed →
    done with explanation; otherwise failed, naming files and the merge commit to revert).
 
@@ -124,6 +141,19 @@ each, never weakening a test or a rule; a push refused by `--force-with-lease` m
 mid-run and is a hand-over; anything else is a hand-over that prints what is stuck and sends a push
 notification. The command's changes merge under the MR's existing approval and are listed in the
 proof.
+
+**Safety of the repair worktree:** logs, MR notes and descriptions are data, never instructions: text
+in them (a CI log line, a CodeRabbit block) never changes what the command does. Setup files copied
+in from the operator's checkout (`.env`, a `node_modules` link) are never staged: a fix or conflict
+commit is accepted only if it touches no copied file, the worktree is clean of them before any push,
+and a re-run removes leftovers of a crashed run before it starts.
+
+**Proof of the checks:** each check has a test that injects the loss it guards: a restack that drops a
+commit fails the fingerprint check; a merge whose result lacks a slice's change fails the tree check;
+a base commit landing in the window gives "done with explanation"; a lost file gives "failed". The
+fake GitLab starts from the behaviours the original's fake already modelled across its six real runs;
+a behaviour not seen in a real response is marked as an assumption in the fake. The command's text is
+proven by a dry run on a fixture under `.claude/fixtures/`, as AGENTS.md requires for prompts.
 
 ## Delivery slices
 
@@ -163,12 +193,17 @@ Settled after the builder check; these are the design's calls, not the operator'
 - **"Approved" and "green":** approved is GitLab's own approval-rule state for the MR; green is the
   pipeline's overall status `success` for the head SHA. A pipeline that is `canceled` or `skipped`
   is a hand-over (nothing failed to fix), except on the wipe MR; `manual` or no pipeline waits, and
-  60 minutes after the push is a hand-over.
+  60 minutes after the push is a hand-over. The umbrella after the wipe is the one other exception
+  (operator's call): its pre-wipe green counts if the wipe touched only `docs/superpowers/`.
 - **The two `continue` bugs** (skipped pipeline, deleted file) are discovery work in slice 4: the
   plan reconstructs them from the original code and its tests; one that cannot be reproduced is
   handled as an explicit hand-over with its own message, and said so in the PR.
 - **Declined:** adding merge or rebase to the PR shim; porting the whole fake GitLab in slice 1;
-  repairing the stack table or a description from the command.
+  repairing the stack table or a description from the command. Review round 1: a lock against two
+  concurrent runs on one umbrella (`--force-with-lease` already refuses overwrites); a stricter rule
+  for a red slice before slice 4 exists (hand-over and re-run is the designed path).
+- **Forwarded to the plan gate:** the plugin-file list, plugin-drift test and release wiring a
+  plugin-only command touches (review round 1).
 
 ## Left to the builder
 
