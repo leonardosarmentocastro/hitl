@@ -230,6 +230,10 @@ The scripts under `scripts/hitl/` need Node 20+.
   which the slice reviewer reads to tell a deferred gap (DEFERRED) from a forgotten one
   (MISSING), and only the header block is parsed, so an `Owns:` line quoted inside a task
   body is ignored.
+- Every slice plan declares **`**Proves:**`** in its header block — the ids of the proof
+  obligations that slice demonstrates, comma separated, or `none`. Only the header block is
+  parsed, so a `**Proves:**` line quoted inside a task body is ignored (see § Proof
+  obligations).
 - Plans in a stack are named `<YYYY-MM-DD>-<feature>-slice-<N>-<label>.md`, where
   `<feature>` and `<label>` are non-empty **kebab-case** and `<N>` is a positive
   integer with no leading zeros. `<feature>` is the stack key and the date is not
@@ -327,6 +331,28 @@ the obligation now, or replace the section with `None beyond the tests.` and one
 saying why. A spec with no section at all is always refused, whatever its `**Reviewed:**` line
 says; the fix is two lines by hand, in one commit: the heading, and `None beyond the tests.`
 with a reason.
+
+### At the plan gate
+
+- Every obligation is proved by exactly one slice: the slice after which its claim is true.
+- A script checks it: `evidence check` refuses an obligation no plan proves, one two plans
+  prove, an id no spec has, a plan without the line, and a value that is not `none` or ids.
+  `/review-plan` runs it before the reviewer on every round and once more before the
+  handover. As at the spec gate, a refusal does not stop the review and enters the triage
+  table, one row per reason; it can only be APPLY or YOUR CALL — never declined — and the
+  handover does not run while the script refuses.
+- The line's value is `none` or ids like `O1, O2`, each id once. Surrounding whitespace, a
+  trailing `\r`, spaces around commas and one trailing period are ignored; `none` and the ids
+  are case-sensitive.
+- When a spec says `None beyond the tests.`, every plan says `**Proves:** none`. When every
+  spec says so, a plan without the line is read as `**Proves:** none`, so a stack already in
+  progress needs only the spec's one-time edit.
+- `**Proves:**` is not one of the plan edits the implementer may make: which slice proves an
+  obligation is a design decision.
+- The stack table does not change. Whoever needs a slice's obligations reads the plan.
+- An obligation is measured only in the slice that proves it. A later slice that changes the
+  same screen does not measure it again — an accepted gap, the price of not re-measuring the
+  finished branch.
 
 ## Review gates
 
@@ -447,6 +473,7 @@ one together with its parser, by PR.
 
 - The `**Reviewed:**` header line of a spec or plan — the Stop hook and the review commands.
 - The `**Owns:**` header line of a slice plan — the handover agent and the slice reviewer.
+- The `**Proves:**` header line of a slice plan — `evidence check`, run by `/review-plan`, and the plan reviewer.
 - The `**Review mode:**` header line of a spec — `/review-spec`, `/review-slice` and `/implement-stack`.
 - The `**Ticket:**` header line of a spec — `/review-spec`, `/implement-stack` and the handover agent.
 - The `Plan:` line of a PR body — the slice reviewer.

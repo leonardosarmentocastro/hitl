@@ -39,7 +39,8 @@ The project memory section holds this project's own conventions, recorded by its
   or you are not done. If a gate fails and the cause is outside your plan (an environment
   or a sibling's work), you are blocked — report it rather than patching around it.
 - **Plan edits.** You may fix a plan's header wording, its status, its `Owns:` line, or
-  clarify a task without changing any acceptance criterion; record each such edit under a
+  clarify a task without changing any acceptance criterion — never its `**Proves:**` line:
+  which obligations a slice proves is a design decision; record each such edit under a
   `## Review decisions` heading at the end of the plan and mention it in your reply. Any
   other change the plan seems to need is a design change: stop, report `blocked: plan needs
   a design change — <what>`, and do nothing else.

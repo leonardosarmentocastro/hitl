@@ -102,3 +102,41 @@ describe("the spec gate", () => {
           expect(t).toContain(s);
       });
 });
+
+describe("the plan gate", () => {
+  it("the doctrine defines the line, its rules and names it load-bearing, in both modes", () => {
+    for (const doc of [
+      installed.get(".hitl/HITL.md")!.content,
+      plugin.get("doctrine/HITL.md")!.content,
+    ]) {
+      const specs = doc.slice(doc.indexOf("## Specs and plans"), doc.indexOf("## Review gates"));
+      expect(specs).toContain("`**Proves:**`");
+      const po = doc.slice(doc.indexOf("\n## Proof obligations"));
+      const section = po.slice(0, po.indexOf("\n## ", 1));
+      for (const s of [
+        "exactly one slice",
+        "the slice after which its claim is true",
+        "read as `**Proves:** none`",
+        "measured only in the slice that proves it",
+        "The stack table does not change",
+      ])
+        expect(section).toContain(s);
+      const inv = doc.slice(doc.indexOf("## Load-bearing invariants"));
+      expect(inv).toContain("The `**Proves:**` header line of a slice plan");
+      expect(inv).toContain(
+        "The stack-table columns `slice | plan | branch | parent | status | owns`",
+      );
+    }
+    expect(readFileSync(join(ROOT, "commands/customize.md"), "utf8")).toContain(
+      "the `**Proves:**` line",
+    );
+  });
+
+  it("the implementer may not edit the line", () => {
+    for (const text of [
+      installed.get(".claude/agents/implementer.md")!.content,
+      plugin.get("agents/implementer.md")!.content,
+    ])
+      expect(text).toContain("never its `**Proves:**` line");
+  });
+});
