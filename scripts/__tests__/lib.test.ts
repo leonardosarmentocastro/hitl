@@ -59,6 +59,7 @@ describe("installer/lib primitives", () => {
         ".claude/agents/handover.md",
         ".claude/agents/adversarial-reviewer.md",
         ".claude/agents/security-reviewer.md",
+        ".claude/agents/evidence.md",
         ".claude/commands/review-spec.md",
         ".claude/commands/review-plan.md",
         ".claude/commands/review-slice.md",
@@ -74,6 +75,8 @@ describe("installer/lib primitives", () => {
         ".claude/fixtures/plans/2026-09-06-spec-fixture-slice-2-api.md",
         ".claude/fixtures/slice/slice-fixture.patch",
         ".claude/fixtures/slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
+        ".claude/fixtures/evidence/objective.json",
+        ".claude/fixtures/evidence/count.sh",
         "scripts/hitl/pr.sh",
         "scripts/hitl/review-mode.sh",
         "scripts/hitl/ticket.sh",
@@ -82,7 +85,7 @@ describe("installer/lib primitives", () => {
         "scripts/hitl/evidence.mjs",
       ]),
     );
-    expect(paths).toHaveLength(30);
+    expect(paths).toHaveLength(33);
   });
 
   it("owns evidence.mjs in both forms", () => {
@@ -240,6 +243,18 @@ describe("agentsBlock", () => {
 });
 
 describe("renderMode", () => {
+  it("prefixes the evidence agent, and only the bare backticked word", () => {
+    expect(renderMode("Spawn `evidence`", "no-install")).toBe("Spawn `hitl:evidence`");
+    expect(renderMode("run `evidence render`, then `evidence.mjs scan`", "no-install")).toBe(
+      "run `evidence render`, then `evidence.mjs scan`",
+    );
+    expect(pluginFiles()).toContainEqual({
+      pluginPath: "agents/evidence.md",
+      template: "claude/agents/evidence.md",
+      executable: false,
+    });
+  });
+
   const T =
     "a\n<!-- hitl:mode installed -->\nI\n<!-- hitl:mode no-install -->\nN\n<!-- hitl:mode end -->\nz\n";
 

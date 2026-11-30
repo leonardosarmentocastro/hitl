@@ -56,6 +56,7 @@ const AGENTS = [
   "handover",
   "adversarial-reviewer",
   "security-reviewer",
+  "evidence",
 ];
 const COMMANDS = [
   "review-spec",
@@ -73,6 +74,8 @@ const FIXTURES = [
   "plans/2026-09-06-spec-fixture-slice-2-api.md",
   "slice/slice-fixture.patch",
   "slice/2026-09-06-slice-fixture-slice-1-tag-export.md",
+  "evidence/objective.json",
+  "evidence/count.sh",
 ];
 
 /** The owned files for a set of choices. `template` is relative to templates/; null = composed. */
@@ -227,7 +230,7 @@ const MODE_MARKER = /^<!-- hitl:mode (installed|no-install|end) -->$/;
 const PREFIXED_COMMAND =
   /(?<![\w/.:-])\/(review-spec|review-plan|review-slice|handover|implement-stack|umbrella-pr)(?![\w/-])/g;
 const PREFIXED_AGENT =
-  /`(spec-reviewer|plan-reviewer|slice-reviewer|implementer|fixer|handover|adversarial-reviewer|security-reviewer)`/g;
+  /`(spec-reviewer|plan-reviewer|slice-reviewer|implementer|fixer|handover|adversarial-reviewer|security-reviewer|evidence)`/g;
 
 /**
  * Resolve `<!-- hitl:mode installed|no-install|end -->` blocks for one mode. Each marker sits
@@ -293,6 +296,7 @@ const PLUGIN_AGENTS = [
   "slice-reviewer",
   "adversarial-reviewer",
   "security-reviewer",
+  "evidence",
 ];
 const PLUGIN_COMMANDS = [
   "review-spec",

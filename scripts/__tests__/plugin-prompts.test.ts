@@ -48,7 +48,7 @@ describe("the plugin's no-install prompts", () => {
       expect(text).toContain("blocked: no hitl context");
     });
 
-  for (const a of ["implementer", "fixer", "slice-reviewer"])
+  for (const a of ["implementer", "fixer", "slice-reviewer", "evidence"])
     it(`${a} grounds in the hitl context and blocks without it`, () => {
       const text = rendered.get(`agents/${a}.md`)!.content;
       expect(text).toContain("as you follow the repository's own AGENTS.md");
@@ -215,6 +215,39 @@ describe("the plugin's no-install prompts", () => {
     ])
       expect(rp).toContain(s);
   });
+
+  it("the bare backticked word evidence names the agent in every template, nothing else", () => {
+    for (const [p, { content }] of rendered) {
+      if (!/^(agents|commands|doctrine)\//.test(p)) continue;
+      for (const line of content.split("\n").filter((l) => l.includes("`hitl:evidence`")))
+        expect(line, p).toMatch(/[Ss]pawn|agent/);
+    }
+  });
+
+  for (const [form, text] of [
+    [
+      "installed",
+      renderAll(ROOT, THIS_REPO_CHOICES).get(".claude/agents/evidence.md")?.content ?? "",
+    ],
+    ["plugin", rendered.get("agents/evidence.md")?.content ?? ""],
+  ])
+    it(`the evidence agent (${form}) has no fixed tool list and carries its rules`, () => {
+      const front = text.slice(0, text.indexOf("\n---", 4));
+      expect(front).toContain("name: evidence");
+      expect(front).not.toMatch(/^tools:/m);
+      for (const s of [
+        "results.json",
+        "not-measured",
+        "exactly as the brief gives them",
+        "Write nothing outside",
+        "No prose for the PR",
+        "credentials, tokens or real personal data",
+        "Stop every process you started",
+        "Reuse its row labels",
+        "Restore nothing",
+      ])
+        expect(text).toContain(s);
+    });
 });
 
 describe("the install prompts no longer ask about the CI wipe job", () => {
