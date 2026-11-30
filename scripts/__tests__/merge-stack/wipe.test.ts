@@ -14,7 +14,7 @@ import { renderProof } from "../../../runtime/merge-stack/proof.mjs";
 import { loadRecord, saveRecord } from "../../../runtime/merge-stack/runRecord.mjs";
 import { wipeStep } from "../../../runtime/merge-stack/wipe.mjs";
 import { type FakeClient, type FakeWorld, fakeClient } from "../helpers/merge-stack/fakeClient";
-import { type Origin, commit, makeOrigin, sh } from "../helpers/merge-stack/gitFixture";
+import { type Origin, branchFrom, commit, makeOrigin, sh } from "../helpers/merge-stack/gitFixture";
 import {
   DOCS,
   FEATURE,
@@ -145,6 +145,24 @@ describe("wipeStep", () => {
     expect(step.message).toContain("docs/superpowers/plans/late.md");
     expect(wipe()?.state).toBe("opened");
     expect(originHead(work, WIPE)).toBe(built);
+    expect(callsOn("merge", 14)).toEqual([]);
+  });
+
+  it("hands over naming a commit added to the wipe branch by hand", async () => {
+    branchFrom(work, WIPE, `origin/${S3}`);
+    commit(work, WIPE, { [DOCS[0]]: null }, WIPE_MESSAGE);
+    const extra = commit(work, WIPE, { [DOCS[1]]: null }, "by hand");
+    await slicesMerged();
+    const { run } = await stage();
+
+    const step = await run();
+
+    expect(step.kind).toBe("handover");
+    expect(step.message).toContain("!14");
+    expect(step.message).toContain("2 commits");
+    expect(step.message).toContain("added to it by hand");
+    expect(step.message).not.toContain("changed after the wipe was built");
+    expect(originHead(work, WIPE)).toBe(extra);
     expect(callsOn("merge", 14)).toEqual([]);
   });
 

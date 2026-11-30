@@ -9,7 +9,7 @@
 // The feature head from before the wipe is saved as `record.preWipe` before the merge: the
 // umbrella's green on it stands after the wipe only if the wipe changed nothing outside the docs.
 
-import { git, headOf } from "./git.mjs";
+import { contains, git, headOf } from "./git.mjs";
 import { mergeSlice, retargetNext } from "./mergeSlice.mjs";
 import { pushWithLease, rebaseOnto } from "./restack.mjs";
 
@@ -38,6 +38,21 @@ export async function wipeStep(ctx, stack, record) {
   const featureHead = headOf(dir, `origin/${feature}`);
   const from = headOf(dir, `origin/${branch}`);
   const rebuild = "Rebuild it with /hitl:umbrella-pr, then re-run /hitl:merge-stack.";
+
+  // 0. One commit, on the feature head (carried by an interrupted run) or on the top slice's
+  // head the run started from (as built): more is a commit added by hand, which step 1 would lose.
+  const top = stack.slices?.at(-1);
+  const builtOn = [featureHead, top && record.baseline.slices[top.source]?.head].find(
+    (sha) => sha && contains(dir, sha, from),
+  );
+  const count = builtOn
+    ? Number(git(dir, ["rev-list", "--count", `${builtOn}..${from}`]).stdout)
+    : 1;
+  if (count > 1) {
+    return handover(
+      `the wipe MR !${wipe.iid}'s branch ${branch} has ${count} commits on ${short(builtOn)}, not the one the wipe builder makes: a commit was added to it by hand. Nothing was pushed. ${rebuild}`,
+    );
+  }
 
   // 1. Carry the one commit over, unless an interrupted run already did.
   let head = from;
