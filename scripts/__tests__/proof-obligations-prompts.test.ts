@@ -71,7 +71,8 @@ describe("the spec gate", () => {
       const t = flat(text);
       for (const s of [
         "### Proof obligations",
-        "Run it again at the start of every round, before the reviewer is spawned.",
+        "so it runs once at the start of every round, before the reviewer is spawned.",
+        "The lines kept are those of the latest run; each run replaces the previous run's.",
         "A refusal does not stop the review.",
         "one row per refusal line, 🔴 MISSING",
         "Its verdict is APPLY or YOUR CALL, never a DECLINE.",

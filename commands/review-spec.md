@@ -124,8 +124,10 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" list --kinds-dir "<Memory>" "$
 - Exit 0 → nothing to triage from the script.
 - Exit 2 → A refusal does not stop the review. Keep every stderr line for step 3.
 
-Run it again at the start of every round, before the reviewer is spawned. It also runs before
-the "two rounds have run" stop below, whose message then lists the refusal lines it printed.
+This section only defines the check; it runs where it is called. § 1 and § 1E each open with
+it, so it runs once at the start of every round, before the reviewer is spawned. It also runs
+before the "two rounds have run" stop below, whose message then lists the refusal lines it
+printed. The lines kept are those of the latest run; each run replaces the previous run's.
 The reviewers' briefs do not change: nothing about the script's output is passed to them.
 
 In elaborate and complete mode, before applying the count below: the limit is two recorded rounds, whatever that count has been tuned to. Count the recorded rounds as the next paragraph describes, ignoring its limit. If two are recorded, stop, and add to the stop message: "this command cannot tell whether round 2 was a second cold round or this mode's own round; if the mode line was changed after two cold rounds, the adversarial round did not run, and nothing is rerun."
@@ -140,7 +142,7 @@ every mode; with round 1 recorded, elaborate or complete → § 1E; simple → �
 
 ## 1. Run the reviewer (cold)
 
-First run § 0's *Proof obligations* check again.
+First run § 0's *Proof obligations* check.
 
 ```bash
 mkdir -p .claude/reviews
@@ -156,7 +158,7 @@ followed by the hitl context block, verbatim.
 
 ## 1E. Round 2 — adversarial, and security in complete mode
 
-First run § 0's *Proof obligations* check again.
+First run § 0's *Proof obligations* check.
 
 Only in elaborate or complete mode, with round 1 recorded. The output paths share one stamp;
 `ADV` is set in both modes, `SEC` and `FUP` only in complete mode:
@@ -259,12 +261,13 @@ Present the triage as one table (`# · Sev · Type · Finding · Verdict`) first
 YOUR CALL items one at a time. Judge each finding on accuracy, scope, altitude and
 proportionality; the reviewer is built to return findings and will wander.
 
-After § 1E in complete mode, triage `<ADV>`, `<SEC>` and `<FUP>` as one list. The table
+After § 1E in complete mode, triage `<ADV>`, `<SEC>` and `<FUP>` as one list; the refusal
+rows of the proof obligations check, from § 1E's run, join that list as above. The table
 gains a `Lens` column (`# · Sev · Type · Lens · Finding · Verdict`), whose value is
 `adversarial`, `security` or `chained` (the follow-up). The same problem raised from two
 lenses is one row naming both.
 
-After § 1E in elaborate mode, triage `<ADV>` alone. In elaborate mode the table has no `Lens` column.
+After § 1E in elaborate mode, triage `<ADV>` alone — the only review file; the refusal rows of the proof obligations check, from § 1E's run, join its table as above. In elaborate mode the table has no `Lens` column.
 
 ## 4. Fold in and record
 
