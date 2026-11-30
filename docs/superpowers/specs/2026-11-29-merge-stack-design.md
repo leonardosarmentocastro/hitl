@@ -165,7 +165,9 @@ operator push that drops a commit, then a re-run, is a hand-over naming it; a wi
 onto a restacked stack deletes only the docs. The
 fake GitLab starts from the behaviours the original's fake already modelled across its six real runs;
 a behaviour not seen in a real response is marked as an assumption in the fake. The command's text is
-proven by a dry run on a fixture under `.claude/fixtures/`, as AGENTS.md requires for prompts.
+proven by a dry run on a fixture, as AGENTS.md requires for prompts. The fixture lives under
+`scripts/__fixtures__/merge-stack/`, not `.claude/fixtures/`: that folder is rendered from
+`templates/`, and this command is plugin-only (bubbled up from writing the plans).
 
 ## Delivery slices
 
