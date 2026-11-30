@@ -1,0 +1,148 @@
+# `/hitl:merge-stack`: merge a hitl stack on GitLab, bottom up
+
+## Why
+
+GitLab cannot merge a stack of MRs in one click the way GitHub can. After a hitl feature is
+implemented there is an umbrella MR (feature branch → base), N slice MRs stacked on it and a
+generated wipe MR; today the operator merges each by hand: merge the bottom slice, wait,
+restack the next one, wait for its pipeline, merge, repeat. Nothing in it needs judgement; it
+needs hours of attention. The operator already built a `/merge-stack` skill plus a
+dependency-free script (`scripts/merge-stack/`, about 2,600 lines with 14 test files) for a
+client's GitLab project and ran it on six real stacks. This feature moves it into the hitl
+plugin as `/hitl:merge-stack`, adapted to how hitl writes stacks, with the failures those six
+runs reported fixed.
+
+## Goals
+
+- `/hitl:merge-stack <umbrella MR URL or !N>` merges every slice into the feature branch,
+  bottom first, then the wipe MR, then the umbrella into the base branch, and proves that
+  nothing stacked was lost. The operator walks away and is called back only for what the
+  command cannot settle.
+- It works from the umbrella MR hitl itself writes (`/hitl:umbrella-pr`), with no hand repair.
+- It runs in a repository where hitl is **not** installed (plugin mode), on gitlab.com and on
+  a self-hosted GitLab (`GITLAB_URL`), through the plugin's existing host rules.
+- Each failure in the table under *What the six runs taught* is fixed.
+
+**Success:** all MRs merged, a proof comment on the umbrella, a summary in the session, and the
+operator touched it only to answer a real question.
+
+## Non-goals
+
+- Opening, reviewing or approving MRs. Approving is never automated.
+- GitHub (one click merges a stack there) and install mode (the operator does not use it; no
+  template under `templates/`). Both refuse with one line, as `/hitl:umbrella-pr` does.
+- Changing a project setting, merge trains, deleting the transient docs (the wipe MR does it).
+- Adding `merge`/`rebase` verbs to the PR shim; they are GitLab-only mechanics and live in the
+  command's own scripts.
+
+## Anti-goal
+
+**Work disappearing:** every merge "succeeds" but some stacked change is missing from the base
+branch. The restack checks, the per-slice tree check and the final check exist to rule it out;
+they are kept whole, not slimmed.
+
+## Constraints
+
+- Plugin-only, shipped like `brainstorming` and `cleanup`: `commands/merge-stack.md` and
+  scripts under `runtime/merge-stack/`. Gates: `pnpm test` and `pnpm format:check`; the new
+  scripts are behaviour of their own and are tested under `scripts/__tests__/` (the
+  original's `node --test` files are ported to the repo's runner).
+- Dependency-free Node (built-in `fetch`), reusing `runtime/pr/gitlab.mjs`'s request helper
+  and `runtime/pr/host.mjs`'s host resolution; the token goes only in the `PRIVATE-TOKEN`
+  header to the API base the host rule resolved, and is never printed.
+- Git work happens in a throwaway worktree, never in the operator's checkout. All run state
+  lives on GitLab (MRs and the run record comment), never on disk.
+- Facts about the target projects, verified in the six runs and the scratch-project test of
+  2026-10-08: squash is forced on merge; GitLab merges a red pipeline (the command enforces
+  green itself); only the base branch is protected, so feature and slice branches can be
+  force-pushed; approvals have survived pushes; a merged MR's final source SHA stays readable
+  after its branch is deleted; GitLab's own retarget after a parent merges is unreliable.
+
+## Approaches
+
+- **A. Port the whole machine, then fix it — chosen.** Everything that ran on six stacks
+  (run record, `rebase --onto` restack, tree and patch-id checks, proof, three fix attempts)
+  moves over with the fixes added. More code in the plugin, but the work is adapting, and no run
+  blamed the checks.
+- **B. Slimmer rewrite** — loop, retarget, restack and tree check only. Half the code, but it drops
+  the fingerprints that catch work lost during a restack: the anti-goal. Declined.
+- **Declined:** a command with no script, Claude calling the API directly: a multi-hour merge
+  needs deterministic, testable steps.
+
+## What the six runs taught, and the fix
+
+| Learning (runs on !233, !246, !249, !260, !281, !290) | Fix in this design |
+|---|---|
+| Stack table header written `PR`, wipe MR absent as a row: preflight handed over every time | Read the table as `/hitl:umbrella-pr` writes it (`slice \| title \| PR`, header case-insensitive, `MR` accepted too, ref `!N`). The wipe MR is found by its head branch `<feature>-wipe` through the shim's `list`, never as a table row. Never repaired by hand: the command does not edit descriptions. |
+| GitLab did not always retarget the next slice after a squash merge | After each merge the command checks the next MR's target and sets it to the feature branch itself (`retarget`), and records it |
+| Manual interventions (a hand retarget) are invisible in the run record | Every write the command makes (retargets, operator-changed branches it re-baselines) is a line in the run record; a re-run lists changes made outside it |
+| 405 on merge while "mergeable": the pipeline had just restarted after a restack | A 405 or "pipeline not finished" refusal right after a push is retried after re-reading the MR; only a refusal that persists is a hand-over |
+| `wait` could block 60 minutes and reported "no pipeline" as an outcome | `wait` returns after a bounded poll with `still-running`; only `next` judges timeouts (no pipeline 60 minutes after the push is the only hand-over) |
+| `continue` broke on a skipped pipeline and on a deleted file | Both reproduced as failing tests first (the notes do not say more than this; see *Left to the builder*) |
+| CodeRabbit's summary block in the MR description was wiped by a description PUT built from a local copy | The command never writes a description. Run record and notes are MR notes; if a description must change, it hands over with the exact text |
+| Project-specific local checks (`web/` node_modules symlink, prettier, tsc, eslint, vitest) were hardwired in the skill | The command runs the project's confirmed gates (hitl project memory) in the worktree, borrowing the operator checkout's ignored setup files the way the doctrine's worktree procedure copies `.env`, and removes them before any push |
+| `--note`/URL ceremony on every command | Accept `!N` as well as a URL (project from `origin`) |
+
+The proof-after-run chore the operator keeps (updating tickets per slice) is the operator's
+project convention, not the command's.
+
+## The run, in the order hitl merges
+
+Per the doctrine the wipe MR merges "last — after every slice, before the umbrella".
+
+0. **Preflight (no writes).** Read the umbrella: its source is the **feature branch**, its target
+   the **base**. The stack is the `<!-- stack -->` table; each slice must have an MR (a `—` cell is a
+   hand-over naming the slice). Checks: slice 1 targets the feature branch, slice k targets slice
+   k−1's branch, or the feature branch once k−1 merged; merged slices are a prefix; a draft anywhere
+   in the stack pauses and lists it; a missing approval on an open slice or the umbrella is a
+   hand-over; the wipe MR, when present and open, is an expected part of the stack. Read or start the
+   run record. `--dry-run` prints the plan and the writes a run would make, and writes nothing.
+1. **Restack on the base**, once, before the first merge, with the baseline fork points and
+   fingerprint checks of the original (zero-context `git patch-id --stable`).
+2. **Per slice, bottom up:** wait for green (a green tree already recorded counts); merge through the
+   API with the head SHA; poll until merged; **check** the feature branch's tree equals the slice's
+   head tree; restack and retarget the next MR with `rebase --onto <feature branch> <merged head>`.
+3. **The wipe MR** (when the feature has one): restack it onto the feature branch like a slice,
+   retarget it, merge it. Its commit carries `[skip ci]`, so it has no pipeline: a missing or skipped
+   pipeline on it is not a wait and not a hand-over. It gets no fix attempts. Merged before the
+   umbrella, so the feature branch holds no transient docs when it reaches the base.
+4. **The umbrella:** rebase the feature branch onto the base if the base moved (fingerprint
+   check), wait for the umbrella's own pipeline, merge it, run the **final check** against the merge
+   commit (base tree = feature tree → done; same change fingerprint with other commits landed →
+   done with explanation; otherwise failed, naming files and the merge commit to revert).
+
+**Proof:** the run record, completed, is the comment on the umbrella and is printed in the session:
+baseline and restack checks, one line per MR with its merge commit and tree check, every fix commit,
+every outside write, the final outcome.
+
+**Judgement stays Claude's** (in the command text): a restack conflict is resolved keeping both
+sides' intent, never `--ours`/`--theirs`; a red pipeline gets at most three fix attempts, one commit
+each, never weakening a test or a rule; a push refused by `--force-with-lease` means someone pushed
+mid-run and is a hand-over; anything else is a hand-over that prints what is stuck and sends a push
+notification. The command's changes merge under the MR's existing approval and are listed in the
+proof.
+
+## Delivery slices
+
+Cut by capability, as the original's four slices were, each a thread a test can exercise end to end:
+
+1. **Preflight and dry run:** `/hitl:merge-stack <url|!N> [--dry-run]` with the context gate (install
+   mode, host, token), the stack-table reader for hitl's table, the wipe MR lookup, the chain checks
+   and the dry-run plan. Brings the shared GitLab client reuse and the fake-GitLab test support.
+2. **Merge the slices:** run record, restack with checks, the per-slice loop with tree check,
+   auto-retarget, merge retry, resumable `wait`, resume after a crash, hand-over on red or conflict.
+3. **The wipe MR, the umbrella and the proof:** step 3 and 4, the final check, the summary, the push
+   notification.
+4. **Fix before handing over:** conflict resolution at restack time, up to three pipeline fix
+   attempts, MR notes, gates-based local checks, the two `continue` bugs.
+
+Slices 1 to 3 already merge a clean stack end to end; slice 4 adds self-repair.
+
+## Left to the builder
+
+The module layout under `runtime/merge-stack/`; how to port the original's `node --test` files and
+its in-process fake GitLab to the repo's runner and fixtures; the interval and poll window of `wait`
+(it must return before the tool timeout); the exact wording of hand-overs; which original modules
+merge into the shared helper; whether the Node floor of the original (24) matters on the plugin's
+stated Node 20+. The original is at `/home/dev/Downloads/merge-stack-for-hitl` (code, spec, plans and
+the six memories); it is a reference for the port, never a dependency.
