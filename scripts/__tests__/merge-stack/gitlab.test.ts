@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGitlab, parseTarget } from "../../../runtime/merge-stack/gitlab.mjs";
 import { type FakeGitlab, type GitlabState, startFakeGitlab } from "../helpers/gitlab";
+import { commit, makeOrigin, sh } from "../helpers/merge-stack/gitFixture";
 
 const TOKEN = "glpat-merge-stack-secret";
 const ORIGIN = "git@gitlab.example:g/r.git";
@@ -117,6 +118,68 @@ describe("createGitlab against the fake server", () => {
     expect(await gl.listProtectedBranches()).toEqual([{ name: "main", allowForcePush: false }]);
     expect(await gl.getProjectApprovals()).toEqual({ resetOnPush: true });
     expect(await gl.listNotes(3)).toEqual([{ id: 9, body: "hello" }]);
+  });
+
+  it("merge sends sha and squash in the body", async () => {
+    fake.setState(BASE);
+    const res = await client().merge(5, { sha: "abc", squash: true });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ iid: 5, state: "merged" });
+    const put = fake.requests().find((r) => r.method === "PUT");
+    expect(put?.path).toBe("/api/v4/projects/g%2Fr/merge_requests/5/merge");
+    expect(put?.body).toEqual({ sha: "abc", squash: true });
+  });
+
+  it("a refused merge comes back with its status and GitLab's message", async () => {
+    for (const status of [405, 406, 409, 422]) {
+      fake.setState({ ...BASE, mergeScript: { 5: [{ status, message: `refused ${status}` }] } });
+      const res = await client().merge(5, { sha: "abc", squash: true });
+      expect(res.status).toBe(status);
+      expect(res.json).toEqual({ message: `refused ${status}` });
+    }
+  });
+
+  it("merge squashes the source onto the target of a configured bare repo", async () => {
+    const origin = makeOrigin();
+    try {
+      const head = commit(origin.work, "b5", { "five.txt": "5\n" }, "five");
+      fake.setState({ ...BASE, bare: origin.bare });
+      const res = await client().merge(5, { sha: head, squash: true });
+      expect(res.status).toBe(200);
+      const main = sh(origin.work, ["ls-remote", "origin", "refs/heads/main"]).split("\t")[0];
+      expect(sh(origin.bare, ["rev-parse", `${main}^{tree}`])).toBe(
+        sh(origin.bare, ["rev-parse", `${head}^{tree}`]),
+      );
+      const mr = fake.state().mergeRequests.find((m) => m.iid === 5);
+      expect(mr).toMatchObject({ state: "merged", sha: head });
+      expect(sh(origin.bare, ["rev-parse", "refs/merge-requests/5/head"])).toBe(head);
+    } finally {
+      origin.cleanup();
+    }
+  });
+
+  it("retarget sets the target branch", async () => {
+    fake.setState(BASE);
+    await client().retarget(5, "feat/x");
+    expect(fake.state().mergeRequests.find((m) => m.iid === 5)?.target_branch).toBe("feat/x");
+    expect(fake.requests().find((r) => r.method === "PUT")?.body).toEqual({
+      target_branch: "feat/x",
+    });
+  });
+
+  it("lists an MR's pipelines, newest first as GitLab sends them", async () => {
+    const p = (id: number, status: string) => ({
+      id,
+      sha: `s${id}`,
+      status,
+      created_at: "2026-11-29T10:00:00Z",
+      ref: "x",
+    });
+    fake.setState({ ...BASE, pipelines: { 5: [p(2, "running"), p(1, "success")] } });
+    expect(await client().listMrPipelines(5)).toEqual([
+      { id: 2, sha: "s2", status: "running", created_at: "2026-11-29T10:00:00Z" },
+      { id: 1, sha: "s1", status: "success", created_at: "2026-11-29T10:00:00Z" },
+    ]);
   });
 
   it("sends the token only in PRIVATE-TOKEN and never prints it", async () => {

@@ -82,6 +82,25 @@ export function createGitlab({ apiBase, project, token }) {
       if (status === 403 || status === 404) return null;
       return { resetOnPush: Boolean(json?.reset_approvals_on_push) };
     },
+    // Merges pass the head (`sha`) and squash. A refusal comes back as its status and GitLab's
+    // body, for the caller to judge; any other failure exits 2.
+    merge: async (iid, { sha, squash = true }) => {
+      const { status, json } = await api(ctx, "PUT", `${mr(iid)}/merge`, {
+        body: { sha, squash },
+        allow: [405, 406, 409, 422],
+      });
+      return { status, json };
+    },
+    retarget: async (iid, base) => {
+      await api(ctx, "PUT", mr(iid), { body: { target_branch: base } });
+    },
+    listMrPipelines: async (iid) =>
+      (await paged(ctx, `${mr(iid)}/pipelines`, {})).map(({ id, sha, status, created_at }) => ({
+        id,
+        sha,
+        status,
+        created_at,
+      })),
     listNotes: async (iid) =>
       (await paged(ctx, `${mr(iid)}/notes`, {})).map(({ id, body }) => ({ id, body })),
     createNote: async (iid, body) => {

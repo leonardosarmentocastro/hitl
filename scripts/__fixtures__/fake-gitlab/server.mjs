@@ -11,11 +11,17 @@
 //     discussions: { [iid]: Discussion[] }, notes?: { [iid]: Note[] },
 //     projectRecord?: Project (GET /projects/:p), protectedBranches?: ProtectedBranch[],
 //     projectApprovals?: ProjectApprovals | "forbidden" | "missing" (GET /projects/:p/approvals;
-//       403, or 404 as on a tier without the API) }
+//       403, or 404 as on a tier without the API),
+//     pipelines?: { [iid]: Pipeline[] } (GET merge_requests/:iid/pipelines, newest first),
+//     mergeScript?: { [iid]: { status, message }[] } (PUT merge_requests/:iid/merge answers
+//       these, one per call, before it merges),
+//     bare?: <path> (a bare repository: a merge squashes the source branch onto the target,
+//       keeps the source branch, and records the head as refs/merge-requests/<iid>/head) }
 // with MR and Discussion in GitLab's REST shape. Every request appends one JSON line to the
 // log: { method, path, query, token, body } (body parsed as JSON when it is). Writes —
-// POST merge_requests, PUT merge_requests/:iid, POST merge_requests/:iid/notes — rewrite the
-// state file. A POST for a source and target branch that already have an opened MR is 409.
+// POST merge_requests, PUT merge_requests/:iid, PUT merge_requests/:iid/merge,
+// POST merge_requests/:iid/notes — rewrite the state file. A POST for a source and target branch that already have an opened MR is 409.
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -33,6 +39,36 @@ if (!STATE || !LOG) {
 
 // GitLab's draft rule, the same narrow one the backend's create uses.
 const DRAFT_MARKER = /^(?:\[draft\]|\(draft\)|draft:|draft - |draft$)/i;
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "Fake GitLab",
+  GIT_AUTHOR_EMAIL: "fake-gitlab@example.com",
+  GIT_COMMITTER_NAME: "Fake GitLab",
+  GIT_COMMITTER_EMAIL: "fake-gitlab@example.com",
+};
+
+const gitIn = (bare, args) =>
+  execFileSync("git", ["-C", bare, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...IDENTITY },
+  }).trim();
+
+/** Squash `source` onto `target` in `bare` (a three-way tree merge when the target moved on). */
+function squashInBare(bare, iid, source, target) {
+  const sourceHead = gitIn(bare, ["rev-parse", `refs/heads/${source}^{commit}`]);
+  const targetHead = gitIn(bare, ["rev-parse", `refs/heads/${target}^{commit}`]);
+  let tree = gitIn(bare, ["rev-parse", `${sourceHead}^{tree}`]);
+  try {
+    gitIn(bare, ["merge-base", "--is-ancestor", targetHead, sourceHead]);
+  } catch {
+    tree = gitIn(bare, ["merge-tree", "--write-tree", targetHead, sourceHead]).split("\n")[0];
+  }
+  const squash = gitIn(bare, ["commit-tree", tree, "-p", targetHead, "-m", `squash ${source}`]);
+  gitIn(bare, ["update-ref", `refs/heads/${target}`, squash, targetHead]);
+  gitIn(bare, ["update-ref", `refs/merge-requests/${iid}/head`, sourceHead]);
+  return { sha: sourceHead, squash };
+}
 
 function save(state) {
   writeFileSync(STATE, JSON.stringify(state));
@@ -160,6 +196,28 @@ function handle(req, res, bodyText) {
         approved: false,
         ...(state.approvals?.[iid] ?? {}),
       });
+    }
+    if (req.method === "GET" && rest[2] === "pipelines" && rest.length === 3) {
+      return sendPage(res, state.pipelines?.[iid] ?? [], query, state);
+    }
+    if (req.method === "PUT" && rest[2] === "merge" && rest.length === 3) {
+      const scripted = state.mergeScript?.[iid] ?? [];
+      if (scripted.length > 0) {
+        const { status, message } = scripted.shift();
+        save(state);
+        return send(res, status, { message });
+      }
+      if (mr.state !== "opened") return send(res, 405, { message: "405 Method Not Allowed" });
+      if (state.bare) {
+        const made = squashInBare(state.bare, iid, mr.source_branch, mr.target_branch);
+        mr.sha = made.sha;
+        mr.squash_commit_sha = made.squash;
+      } else if (body?.sha) {
+        mr.sha = body.sha;
+      }
+      mr.state = "merged";
+      save(state);
+      return send(res, 200, mr);
     }
     if (req.method === "GET" && rest[2] === "notes" && rest.length === 3) {
       return sendPage(res, state.notes?.[iid] ?? [], query, state);

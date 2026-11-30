@@ -22,6 +22,12 @@ export type GitlabState = {
   /** GET /projects/:p/approvals; "forbidden" answers 403. */
   projectApprovals?: Record<string, unknown> | "forbidden" | "missing";
   notes?: Record<string, Record<string, unknown>[]>;
+  /** PUT .../merge answers these, one per call, before it merges. */
+  mergeScript?: Record<string, { status: number; message: string }[]>;
+  /** A bare repository a merge squashes the source branch into the target of. */
+  bare?: string;
+  /** GET .../merge_requests/:iid/pipelines, newest first. */
+  pipelines?: Record<string, Record<string, unknown>[]>;
 };
 
 export type Req = {
