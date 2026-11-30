@@ -142,3 +142,8 @@
   - A `--dry-run` while a run record exists prints `A run is in progress (record on !<N>)`, lists the writes already recorded, and plans only what remains. Test: `cli.test.ts` `dry run during a run lists recorded writes and plans the rest`.
 - [ ] **Step 4: Run the gates**: `pnpm test` and `pnpm format:check`. Expected: green.
 - [ ] **Step 5: Commit** `feat(merge-stack): merge every slice bottom up`.
+
+## Review decisions
+
+- Task 4 (implementer, clarification): the test `hands over after 3 refusals with GitLab's message` is read with the Global Constraint "retried up to 3 times, 20 s apart": the first merge and its three retries are refused (four merge calls, three 20 s waits), then the hand-over names GitLab's message.
+- Task 2 (implementer, clarification): `fakeClient.ts` already had notes create, update and list from slice 1, so Task 2 needed no change to it.
