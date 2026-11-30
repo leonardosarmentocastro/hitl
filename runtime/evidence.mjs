@@ -38,6 +38,8 @@
 //   evidence: <spec>: '## Proof obligations' holds no obligation — list them or write 'None beyond the tests.' with one sentence saying why
 //   evidence: <spec>: 'None beyond the tests.' needs one sentence saying why
 //   evidence: <spec>: 'None beyond the tests.' and an obligation in one section
+//   evidence: <spec>: a fenced block in '## Proof obligations' is still open at the end of the section — close it, or use a different fence for a block quoted inside another
+//   evidence: <spec or kinds file>: cannot be read (<error code>)
 //   evidence: <spec>: heading '<the line>' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros
 //   evidence: O<N>: declared more than once (<spec>, <spec>)
 //   evidence: O<N>: missing part '<Part>'
@@ -74,9 +76,15 @@ function readLines(path) {
     .map((l) => l.replace(/[ \r]+$/, ""));
 }
 
+/** The reason a file that exists cannot be read (a directory, no permission). */
+const unreadable = (path, e) => `evidence: ${path}: cannot be read (${e.code ?? e.message})`;
+
 const isFence = (line) => line.startsWith("```") || line.startsWith("~~~");
 
-/** Each section headed by the line `heading`; `body` has every fenced line blanked. */
+/**
+ * Each section headed by the line `heading`; `body` has every fenced line blanked. `open` is
+ * true on a section a fence is still open at the end of (unclosed, or nested so that it is).
+ */
 function sectionsOf(lines, heading) {
   const sections = [];
   let current = null;
@@ -101,25 +109,43 @@ function sectionsOf(lines, heading) {
     }
     if (current) current.body.push(line);
   });
+  if (fenced && current) current.open = true;
   return sections;
 }
 
 /** The section of one spec: whether it is in the "none" form, its obligations, its errors. */
 function parseSpec(path) {
-  const result = { path, none: false, obligations: [], errors: [] };
+  const result = { path, none: false, obligations: [], errors: [], general: [] };
+  const fail = (line) => {
+    result.errors.push(line);
+    result.general.push(line);
+  };
   if (!existsSync(path)) {
-    result.errors.push(`evidence: ${path}: no such file`);
+    fail(`evidence: ${path}: no such file`);
     return result;
   }
-  const sections = sectionsOf(readLines(path), SECTION);
+  let lines;
+  try {
+    lines = readLines(path);
+  } catch (e) {
+    fail(unreadable(path, e));
+    return result;
+  }
+  const sections = sectionsOf(lines, SECTION);
   if (sections.length === 0) {
-    result.errors.push(
+    fail(
       `evidence: ${path}: no '${SECTION}' section — add the heading and '${NONE}' with one sentence saying why`,
     );
     return result;
   }
   if (sections.length > 1) {
-    result.errors.push(`evidence: ${path}: more than one '${SECTION}' section`);
+    fail(`evidence: ${path}: more than one '${SECTION}' section`);
+    return result;
+  }
+  if (sections[0].open) {
+    fail(
+      `evidence: ${path}: a fenced block in '${SECTION}' is still open at the end of the section — close it, or use a different fence for a block quoted inside another`,
+    );
     return result;
   }
   const body = sections[0].body;
@@ -130,15 +156,13 @@ function parseSpec(path) {
     const reason =
       firstLine.slice(NONE.length).trim() !== "" ||
       body.slice(first + 1).some((l) => l.trim() !== "");
-    if (headings.length > 0)
-      result.errors.push(`evidence: ${path}: '${NONE}' and an obligation in one section`);
-    else if (!reason)
-      result.errors.push(`evidence: ${path}: '${NONE}' needs one sentence saying why`);
+    if (headings.length > 0) fail(`evidence: ${path}: '${NONE}' and an obligation in one section`);
+    else if (!reason) fail(`evidence: ${path}: '${NONE}' needs one sentence saying why`);
     else result.none = true;
     return result;
   }
   if (headings.length === 0) {
-    result.errors.push(
+    fail(
       `evidence: ${path}: '${SECTION}' holds no obligation — list them or write '${NONE}' with one sentence saying why`,
     );
     return result;
@@ -146,7 +170,7 @@ function parseSpec(path) {
   headings.forEach(([line, at], k) => {
     const m = line.match(HEADING);
     if (!m) {
-      result.errors.push(
+      fail(
         `evidence: ${path}: heading '${line}' is out of form — use '### O<N> — <claim>', <N> a positive integer without leading zeros`,
       );
       return;
@@ -154,9 +178,12 @@ function parseSpec(path) {
     const id = `O${m[1]}`;
     const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
     const { parts, unknown, twice } = parseBullets(body.slice(at + 1, end), OBLIGATION_PARTS);
-    for (const name of unknown) result.errors.push(`evidence: ${id}: unknown part '${name}'`);
-    for (const name of twice) result.errors.push(`evidence: ${id}: part '${name}' written twice`);
-    result.obligations.push({ id, spec: path, heading: m[2], parts });
+    const errors = [
+      ...unknown.map((name) => `evidence: ${id}: unknown part '${name}'`),
+      ...twice.map((name) => `evidence: ${id}: part '${name}' written twice`),
+    ];
+    result.errors.push(...errors);
+    result.obligations.push({ id, spec: path, heading: m[2], parts, errors });
   });
   return result;
 }
@@ -193,17 +220,24 @@ function parseBullets(body, known) {
   return { parts, unknown, twice };
 }
 
-/** `parseSpec` on every path, then the check that no id is declared twice. */
+/**
+ * `parseSpec` on every path, then the check that no id is declared twice. `errors` is every
+ * reason; `general` leaves out the ones an obligation carries in its own `errors`.
+ */
 function readSpecs(paths) {
   const specs = paths.map(parseSpec);
   const errors = specs.flatMap((s) => s.errors);
+  const general = specs.flatMap((s) => s.general);
   const where = new Map();
   for (const s of specs)
     for (const o of s.obligations) where.set(o.id, [...(where.get(o.id) ?? []), s.path]);
   for (const [id, files] of where)
-    if (files.length > 1)
-      errors.push(`evidence: ${id}: declared more than once (${files.join(", ")})`);
-  return { specs, ids: [...where.keys()], errors };
+    if (files.length > 1) {
+      const line = `evidence: ${id}: declared more than once (${files.join(", ")})`;
+      errors.push(line);
+      general.push(line);
+    }
+  return { specs, ids: [...where.keys()], errors, general };
 }
 
 /** The frontmatter fields of a project-memory fact (`metadata.type` nested), or null. */
@@ -247,19 +281,25 @@ function readKinds({ kindsFile, kindsDir }) {
   };
   if (kindsFile !== undefined) {
     const source = kindsFile;
+    let lines = [];
     if (existsSync(kindsFile))
-      for (const { body } of sectionsOf(readLines(kindsFile), KINDS_SECTION)) {
-        const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
-        headings.forEach(([line, at], k) => {
-          const name = line.slice(4).trim();
-          if (!KEBAB.test(name)) {
-            errors.push(`evidence: ${kindsFile}: kind heading '${line}' is not kebab-case`);
-            return;
-          }
-          const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
-          add(source, name, parseBullets(body.slice(at + 1, end), KIND_PARTS).parts);
-        });
+      try {
+        lines = readLines(kindsFile);
+      } catch (e) {
+        errors.push(unreadable(kindsFile, e));
       }
+    for (const { body } of sectionsOf(lines, KINDS_SECTION)) {
+      const headings = body.map((l, i) => [l, i]).filter(([l]) => l.startsWith("### "));
+      headings.forEach(([line, at], k) => {
+        const name = line.slice(4).trim();
+        if (!KEBAB.test(name)) {
+          errors.push(`evidence: ${kindsFile}: kind heading '${line}' is not kebab-case`);
+          return;
+        }
+        const end = k + 1 < headings.length ? headings[k + 1][1] : body.length;
+        add(source, name, parseBullets(body.slice(at + 1, end), KIND_PARTS).parts);
+      });
+    }
     return { source, kinds, errors };
   }
   if (kindsDir !== undefined) {
@@ -299,9 +339,11 @@ function missingParts(id, parts) {
 function resolveAll(specs, opts) {
   const read = readSpecs(specs);
   const { source, kinds, errors: kindErrors } = readKinds(opts);
-  const errors = [...read.errors, ...kindErrors];
+  // Per obligation the order is: unknown parts, parts written twice, then the missing parts.
+  const errors = [...read.general, ...kindErrors];
   const obligations = [];
   for (const o of read.specs.flatMap((s) => s.obligations)) {
+    errors.push(...o.errors);
     const kindName = o.parts.Kind || null;
     let parts = { ...o.parts };
     let touches = "";
