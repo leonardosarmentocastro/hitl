@@ -218,6 +218,61 @@ describe("preflight", () => {
     expect(s.kind).toBe("plan");
   });
 
+  it("a slice MR missing from the stack table: the wipe targets an unlisted branch", async () => {
+    const w = world({ 15: { target_branch: "feat/x-slice-3" } });
+    w.mrs.push({
+      iid: 13,
+      source_branch: "feat/x-slice-3",
+      target_branch: "feat/x-slice-2",
+      state: "opened",
+    });
+    const { step: s } = await step(w);
+    expect(s.kind).toBe("handover");
+    expect(s.message).toBe(
+      "Hand over: the wipe MR !15 targets feat/x-slice-3, not feat/x-slice-2 (the top of the stack table): a slice may be missing from the stack table.",
+    );
+  });
+
+  it("every slice merged: the wipe MR must target the feature branch", async () => {
+    const merged = world({
+      11: { state: "merged" },
+      12: { state: "merged", target_branch: "feat/x" },
+      15: { target_branch: "feat/x" },
+    });
+    expect((await step(merged)).step.kind).toBe("plan");
+    const stale = world({
+      11: { state: "merged" },
+      12: { state: "merged", target_branch: "feat/x" },
+    });
+    const { step: s } = await step(stale);
+    expect(s.kind).toBe("handover");
+    expect(s.message).toContain("the wipe MR !15 targets feat/x-slice-2, not feat/x");
+  });
+
+  it("a locked slice MR: wait or hand over, never drop the slice", async () => {
+    const { step: s } = await step(world({ 12: { state: "locked" } }));
+    expect(s.kind).toBe("handover");
+    expect(s.message).toBe(
+      "Hand over: !12 (slice 2) is locked: GitLab is merging it, or a merge got stuck; wait and re-run, or hand over.",
+    );
+  });
+
+  it("a table row that is the wipe MR", async () => {
+    const w = world({ 10: { description: table(["!11", "!12", "!15"]) } });
+    const { step: s } = await step(w);
+    expect(s.kind).toBe("handover");
+    expect(s.message).toBe("Hand over: stack table row 3: !15 is the wipe MR, not a slice.");
+  });
+
+  it("a table row naming an MR that does not exist", async () => {
+    const w = world({ 10: { description: table(["!11", "!13"]) } });
+    const { step: s } = await step(w);
+    expect(s.kind).toBe("handover");
+    expect(s.message).toBe(
+      "Hand over: stack table row 2 (slice 2): !13 does not exist; fix the stack table.",
+    );
+  });
+
   it("a description with no stack block is a hand-over, not a crash", async () => {
     const { step: s } = await step(world({ 10: { description: "hand-written" } }));
     expect(s.kind).toBe("handover");

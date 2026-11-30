@@ -6,7 +6,7 @@ export type FakeMr = {
   iid: number;
   source_branch: string;
   target_branch: string;
-  state: "opened" | "merged" | "closed";
+  state: "opened" | "merged" | "closed" | "locked";
   draft?: boolean;
   sha?: string;
   web_url?: string;
@@ -36,8 +36,10 @@ export function fakeClient(world: FakeWorld) {
   let nextNote = 1000;
   return {
     calls,
-    async getMr(iid: number) {
+    /** `allowMissing`: an MR that does not exist is null (GitLab's 404), not a failure. */
+    async getMr(iid: number, { allowMissing = false }: { allowMissing?: boolean } = {}) {
       log("getMr", iid);
+      if (allowMissing && !world.mrs.some((m) => m.iid === iid)) return null;
       const { approved: _approved, ...raw } = find(iid);
       return {
         draft: false,

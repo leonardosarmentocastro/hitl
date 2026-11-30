@@ -95,21 +95,35 @@ export async function readStack(gitlab, umbrellaIid) {
   for (const n of missing) problems.push(`slice ${n} has no MR yet`);
 
   const slices = [];
-  for (const row of rows) {
+  let absent = 0;
+  for (const [i, row] of rows.entries()) {
     if (row.mr === null) continue;
-    const { mr } = await readMr(gitlab, row.mr);
-    slices.push({ ...mr, slice: row.slice, title: row.title });
+    const raw = await gitlab.getMr(row.mr, { allowMissing: true });
+    if (raw === null) {
+      absent++;
+      problems.push(
+        `stack table row ${i + 1} (slice ${row.slice}): !${row.mr} does not exist; fix the stack table`,
+      );
+      continue;
+    }
+    const { approved } = await gitlab.getApprovals(row.mr);
+    slices.push({ ...toMr(raw, approved), slice: row.slice, title: row.title });
   }
+  const complete = missing.length === 0 && absent === 0;
 
   let merged = 0;
   while (merged < slices.length && slices[merged].state === "merged") merged++;
 
   // The chain is only meaningful with every slice present.
-  if (missing.length === 0) {
+  if (complete) {
     slices.forEach((s, i) => {
       if (s.state === "merged" && i > merged) {
         problems.push(
           `merged slices are not a prefix of the stack: !${s.iid} (slice ${s.slice}) is merged but !${slices[merged].iid} (slice ${merged + 1}) is not`,
+        );
+      } else if (s.state === "locked") {
+        problems.push(
+          `!${s.iid} (slice ${s.slice}) is locked: GitLab is merging it, or a merge got stuck; wait and re-run, or hand over`,
         );
       } else if (s.state !== "merged" && s.state !== "opened") {
         problems.push(
@@ -125,6 +139,20 @@ export async function readStack(gitlab, umbrellaIid) {
   }
 
   const { wipe, wipeProblem } = await findWipe(gitlab, `${feature}-wipe`);
+
+  const wipeRow = wipe ? slices.findIndex((s) => s.iid === wipe.iid) : -1;
+  if (wipeRow !== -1) {
+    problems.push(`stack table row ${wipeRow + 1}: !${wipe.iid} is the wipe MR, not a slice`);
+  } else if (wipe?.state === "opened" && complete && slices.length > 0) {
+    // The wipe builder puts the wipe on the top slice: another target means the table is short.
+    const top = merged === slices.length ? feature : slices[slices.length - 1].source;
+    if (wipe.target !== top) {
+      const where = top === feature ? top : `${top} (the top of the stack table)`;
+      problems.push(
+        `the wipe MR !${wipe.iid} targets ${wipe.target}, not ${where}: a slice may be missing from the stack table`,
+      );
+    }
+  }
 
   const open = slices.filter((s) => s.state === "opened");
   const gated = [...open];
@@ -160,7 +188,7 @@ export async function readStack(gitlab, umbrellaIid) {
   }
 
   const drafts = [...open, ...(umbrella.state === "opened" ? [umbrella] : [])]
-    .filter((m) => m.draft)
+    .filter((m) => m.draft && m.iid !== wipe?.iid)
     .map((m) => m.iid);
 
   return {
