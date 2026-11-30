@@ -56,6 +56,16 @@
 //     guard commits --base <commit> --head <commit> --folder <evidence folder> [--recorded <sha>]...
 //       Every commit of base..head that touches the folder is one of the recorded ids; the
 //       subject is never read.
+//     guard snapshot --out <file> [--folder <evidence folder>] [--touches <path>]...
+//       Restore the --touches paths HEAD tracks; with --folder, refuse a tracked file that
+//       differs from HEAD outside the folder; then write `{ head, branch, settings, hooks,
+//       untracked }` to --out.
+//     guard verify --snapshot <file> --folder <evidence folder> [--touches <path>]...
+//       Restore the --touches paths again, then refuse a moved HEAD or branch, a tracked file
+//       changed outside the folder, a new untracked file outside it, and a changed
+//       .claude/settings.local.json or git hook. Ignored files are never reported.
+//     A --touches path must be one repository-relative file outside the folder; one refusal
+//     restores nothing.
 //
 // Grammar. Every line loses its trailing whitespace (`\r`, spaces, tabs) before it is matched.
 // Lines inside a fenced block are never headings, section starts, section ends or bullets. A
@@ -122,10 +132,27 @@
 //   evidence: <kinds file>: the '## Evidence kinds' section differs between the two commits
 //   evidence: <plan>: the '**Proves:**' line differs between the two commits
 //   evidence: <sha>: touches <folder> and is not a recorded evidence commit
+//   evidence: --touches <path>: must be a repository-relative file outside the evidence folder
+//   evidence: <path>: uncommitted change before the evidence run
+//   evidence: HEAD: moved from <old> to <new>
+//   evidence: branch: changed from '<old>' to '<new>'
+//   evidence: <path>: tracked file changed outside the evidence folder
+//   evidence: <path>: new untracked file outside the evidence folder
+//   evidence: .claude/settings.local.json: changed
+//   evidence: <hook path>: git hook changed
 //   evidence: unknown subcommand '<name>' — the subcommands are listed at the top of evidence.mjs
 // This script imports nothing outside Node: it is copied alone into installed repositories.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 const SECTION = "## Proof obligations";
@@ -153,6 +180,11 @@ const OBJECTIVE_USAGE =
   "evidence: usage: evidence.mjs guard objective --base <commit> --head <commit> --specs <spec>... --plans <plan>... [--kinds-file <path>]";
 const COMMITS_USAGE =
   "evidence: usage: evidence.mjs guard commits --base <commit> --head <commit> --folder <evidence folder> [--recorded <sha>]...";
+const SNAPSHOT_USAGE =
+  "evidence: usage: evidence.mjs guard snapshot --out <file> [--folder <evidence folder>] [--touches <path>]...";
+const VERIFY_USAGE =
+  "evidence: usage: evidence.mjs guard verify --snapshot <file> --folder <evidence folder> [--touches <path>]...";
+const SETTINGS = ".claude/settings.local.json";
 const SCAN_USAGE = "evidence: usage: evidence.mjs scan --folder <dir> [--env-file <file>]...";
 const OPEN_MARK = "<!-- evidence -->";
 const CLOSE_MARK = "<!-- /evidence -->";
@@ -1335,11 +1367,157 @@ function guardCommits(argv) {
   return { code: 0, out: "" };
 }
 
+/** NUL-separated git output as a list. */
+const zList = (out) => out.split("\0").filter((p) => p !== "");
+
+/** Whether `path` lies in `folder` or is it (a literal prefix, never a pathspec). */
+const inFolder = (path, folder) =>
+  folder !== null && (path === folder || path.startsWith(`${folder}/`));
+
+/**
+ * Restore the `--touches` paths HEAD tracks, after checking every one of them: one refusal
+ * restores nothing. A path HEAD does not track is skipped.
+ */
+function restoreTouches(paths, folder) {
+  const bad = badTouches(paths, folder);
+  if (bad.length > 0)
+    return bad.map(
+      (p) =>
+        `evidence: --touches ${p}: must be a repository-relative file outside the evidence folder`,
+    );
+  for (const p of paths)
+    if (gitTry(["cat-file", "-e", `HEAD:./${p}`]).ok)
+      git(["--literal-pathspecs", "checkout", "-q", "HEAD", "--", p]);
+  return [];
+}
+
+/** The content hash of a file, or null when there is none. */
+function hashOf(path) {
+  if (!existsSync(path)) return null;
+  const st = lstatSync(path);
+  if (st.isSymbolicLink()) return `link:${readlinkSync(path)}`;
+  return git(["hash-object", "--", path]);
+}
+
+/** The content hash of every file under the repository's hooks directory, keyed by path. */
+function hooksOf() {
+  const dir = git(["rev-parse", "--git-path", "hooks"]);
+  const hooks = {};
+  if (!existsSync(dir)) return hooks;
+  const visit = (d) => {
+    for (const name of readdirSync(d).sort()) {
+      const path = join(d, name);
+      const st = lstatSync(path);
+      if (st.isDirectory()) visit(path);
+      else hooks[path] = hashOf(path);
+    }
+  };
+  visit(dir);
+  return hooks;
+}
+
+/** Tracked files that differ from `commit` in the working tree, outside `folder`. */
+function trackedChanges(commit, folder) {
+  return zList(git(["diff", "-z", "--name-only", commit])).filter((p) => !inFolder(p, folder));
+}
+
+/** Untracked, non-ignored files, sorted. */
+const untrackedFiles = () =>
+  zList(git(["ls-files", "-z", "--others", "--exclude-standard"])).sort();
+
+/** Move to the top of the repository: every path the guard reads is repository-relative. */
+function toTop() {
+  process.chdir(git(["rev-parse", "--show-toplevel"]));
+}
+
+/** Restore the declared paths, require committed code outside the folder, record the state. */
+function guardSnapshot(argv) {
+  const args = guardArgs(argv, { single: ["out", "folder", "touches"], lists: [], flags: [] });
+  const one = (n) => args?.single[n] ?? [];
+  if (
+    args === null ||
+    args.positional.length > 0 ||
+    one("out").length !== 1 ||
+    one("folder").length > 1
+  )
+    return { code: 2, err: [SNAPSHOT_USAGE] };
+  const out = resolve(one("out")[0]);
+  const folder = one("folder").length === 1 ? one("folder")[0].replace(/\/+$/, "") : null;
+  toTop();
+  const refused = restoreTouches(one("touches"), folder);
+  if (refused.length > 0) return { code: 2, err: refused };
+  if (folder !== null) {
+    const changed = trackedChanges("HEAD", folder);
+    if (changed.length > 0)
+      return {
+        code: 2,
+        err: changed.map((p) => `evidence: ${p}: uncommitted change before the evidence run`),
+      };
+  }
+  const branch = gitTry(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const state = {
+    head: git(["rev-parse", "HEAD"]),
+    branch: branch.ok ? branch.out.trim() : "",
+    settings: hashOf(SETTINGS),
+    hooks: hooksOf(),
+    untracked: untrackedFiles(),
+  };
+  writeFileSync(out, `${JSON.stringify(state)}\n`);
+  return { code: 0, out: "" };
+}
+
+/** Restore the declared paths, then compare the tree with the snapshot. */
+function guardVerify(argv) {
+  const args = guardArgs(argv, { single: ["snapshot", "folder", "touches"], lists: [], flags: [] });
+  const one = (n) => args?.single[n] ?? [];
+  if (
+    args === null ||
+    args.positional.length > 0 ||
+    one("snapshot").length !== 1 ||
+    one("folder").length !== 1
+  )
+    return { code: 2, err: [VERIFY_USAGE] };
+  const snapPath = resolve(one("snapshot")[0]);
+  const folder = one("folder")[0].replace(/\/+$/, "");
+  if (!existsSync(snapPath))
+    return { code: 2, err: [`evidence: ${one("snapshot")[0]}: no such file`] };
+  let before;
+  try {
+    before = JSON.parse(readFileSync(snapPath, "utf8"));
+  } catch {
+    return { code: 2, err: [`evidence: ${one("snapshot")[0]}: not valid JSON`] };
+  }
+  toTop();
+  const refused = restoreTouches(one("touches"), folder);
+  if (refused.length > 0) return { code: 2, err: refused };
+  const errors = [];
+  const head = git(["rev-parse", "HEAD"]);
+  if (head !== before.head) errors.push(`evidence: HEAD: moved from ${before.head} to ${head}`);
+  const b = gitTry(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const branch = b.ok ? b.out.trim() : "";
+  if (branch !== before.branch)
+    errors.push(`evidence: branch: changed from '${before.branch}' to '${branch}'`);
+  for (const p of trackedChanges(before.head, folder))
+    errors.push(`evidence: ${p}: tracked file changed outside the evidence folder`);
+  const known = new Set(before.untracked);
+  for (const p of untrackedFiles())
+    if (!known.has(p) && !inFolder(p, folder))
+      errors.push(`evidence: ${p}: new untracked file outside the evidence folder`);
+  if (hashOf(SETTINGS) !== before.settings) errors.push(`evidence: ${SETTINGS}: changed`);
+  const hooks = hooksOf();
+  for (const p of [...new Set([...Object.keys(before.hooks), ...Object.keys(hooks)])].sort())
+    if (hooks[p] !== before.hooks[p]) errors.push(`evidence: ${p}: git hook changed`);
+  if (errors.length > 0) return { code: 2, err: errors };
+  return { code: 0, out: "" };
+}
+
 /** `guard <check> ...`: the first argument picks the check. */
 function guard(argv) {
   const [check, ...rest] = argv;
   if (check === "objective") return guardObjective(rest);
   if (check === "commits") return guardCommits(rest);
+  if (check === "snapshot") return guardSnapshot(rest);
+  if (check === "verify") return guardVerify(rest);
   return { code: 2, err: [GUARD_USAGE] };
 }
 
