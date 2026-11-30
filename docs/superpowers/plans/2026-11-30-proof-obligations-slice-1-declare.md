@@ -12,6 +12,7 @@
 
 **Owns:** A spec declares proof obligations and the spec gate checks them.
 **Proves:** none
+**Reviewed:** round 1 (2026-11-30).
 
 ## Global Constraints
 

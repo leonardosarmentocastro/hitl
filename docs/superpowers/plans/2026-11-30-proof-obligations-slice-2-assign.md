@@ -12,6 +12,7 @@
 
 **Owns:** Every proof obligation is assigned to exactly one slice plan, checked at the plan gate.
 **Proves:** none
+**Reviewed:** round 1 (2026-11-30).
 
 ## Global Constraints
 
@@ -73,7 +74,7 @@ Rules: every reason is reported, not only the first. Order: spec refusals, then 
 
 **Interfaces:**
 - Consumes (slice 1): `readSpecs(paths: string[]): { specs; ids: string[]; errors: string[] }` — the ids every spec declares (empty when every spec is in the `None beyond the tests.` form) or the reader's refusal lines (slice 1's M2–M9, M11, M12), with no kinds options; `readArgs` with `--specs` and `--plans` declared as list options; the subcommand dispatch, whose unknown-subcommand line (M16) does not change here.
-- Produces: `evidence.mjs check --specs <spec>... --plans <plan>...` — exit 0, stdout one line per plan in argument order, `<plan path as given>\t<ids joined by "," in the order written, or none>`; exit 2 with lines R1–R8. Internally `readProves(planPath: string): { ids: string[] | null; errors: string[] }` (`null` = no line, `[]` = `none`) and `check(specPaths: string[], planPaths: string[]): { lines: string[]; errors: string[] }`. Task 2 extends `readProves`; Task 4 and slices 3–4 call the subcommand.
+- Produces: `evidence.mjs check --specs <spec>... --plans <plan>...` — exit 0, stdout one line per plan in argument order, `<plan path as given>\t<ids joined by "," in the order written, or none>`; exit 2 with lines R1–R8. Internally `readProves(planPath: string): { ids: string[] | null; errors: string[] }` (`null` = no line, `[]` = `none`) and `check(specPaths: string[], planPaths: string[]): { lines: string[]; errors: string[] }`. Task 2 extends `readProves` and adds `planProves` — the one copy of the rule for a plan without the line, which slice 3's `tools` calls too; Task 4 and slices 3–4 call the subcommand.
 
 - [ ] **Step 1: Write the failing tests** in `scripts/__tests__/evidence-check.test.ts` (imports and temp-dir setup as `review-mode.test.ts`):
 
@@ -165,13 +166,14 @@ git commit -m "feat(evidence): check that one plan proves each obligation"
 ### Task 2: Reading the `**Proves:**` line
 
 **Files:**
-- Modify: `templates/scripts/evidence.mjs` (`readProves`, and `check`'s handling of a plan without the line)
+- Modify: `templates/scripts/evidence.mjs` (`readProves`, and `planProves` — the handling of a plan without the line, which `check` calls)
 - Modify: `scripts/__tests__/evidence-check.test.ts`
 - Refreshed: `scripts/hitl/evidence.mjs`, `runtime/evidence.mjs`, `.hitl/manifest.json`
 
 **Interfaces:**
 - Consumes: Task 1's `readProves`, `check`, and the test helpers `spec`, `plan`, `ob`, `NONE`, `run`, `expectOk`, `expectRefused`.
 - Produces: the final reading rules of the line, which the doctrine (Task 3) states in words: surrounding whitespace, a trailing `\r`, spaces around commas and one trailing period are ignored; `none` and ids are case-sensitive; a plan without the line reads as `none` only when every spec reads as none.
+- Produces, for `check` here and for slice 3's `tools` (one copy of the rule, never inlined in a subcommand): `planProves(planPath: string, everySpecNone: boolean): { ids: string[]; errors: string[] }` — `readProves`, then a plan without the line (`ids: null`) becomes `ids: []` when `everySpecNone` is true and R4, word for word, otherwise; R5 and R6 pass through. `everySpecNone` is the caller's reading of the specs: `readSpecs` (or slice 1's `resolveAll`) found no obligation in any spec and refused none.
 
 - [ ] **Step 1: Write the failing tests** — add to the `describe`, one red-green cycle per test, in this order:
 
@@ -221,9 +223,9 @@ it("refuses two lines in one header block", () => {
 Run: `pnpm test evidence-check`
 Expected: FAIL — the new test only (wrong exit, or a missing R4/R5/R6 line).
 
-- [ ] **Step 3: Extend `readProves(planPath): { ids: string[] | null; errors: string[] }` and `check` in `templates/scripts/evidence.mjs`**
+- [ ] **Step 3: Extend `readProves(planPath): { ids: string[] | null; errors: string[] }`, add `planProves(planPath, everySpecNone)` and call it from `check`, in `templates/scripts/evidence.mjs`**
 
-`readProves` returns R5/R6 in `errors`; `check` turns `ids: null` into `none` when `readSpecs` found no obligation in any spec and no spec was refused, into R4 otherwise, and withholds R1 while any plan has R4, R5 or R6.
+`readProves` returns R5/R6 in `errors`; `planProves` turns `ids: null` into `[]` (printed as `none`) when `everySpecNone` is true — `readSpecs` found no obligation in any spec and no spec was refused — and into R4 otherwise; `check` calls it for every plan and withholds R1 while any plan has R4, R5 or R6. The rule lives in `planProves` alone: slice 3's `tools` calls the same function.
 
 - [ ] **Step 4: Run the tests and see them pass**
 

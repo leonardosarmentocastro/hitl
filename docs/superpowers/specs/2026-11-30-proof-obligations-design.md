@@ -192,15 +192,17 @@ implementer → review → fixer (→ second review → second fixer in the heav
   obligations to prove with their kinds resolved, the slice branch and its parent.
 - **The objective is frozen.** The obligations and resolved kinds in the brief are
   `evidence tools`' output taken at the slice's start from the slice's parent, never read from
-  the slice branch. Any commit by the implementer or a fixer that changes the spec's
+  the slice branch. In a fix-up it is taken from the slice's tip before the fix-up, not from
+  its parent: a parent that gained plans or a spec since would stop a slice not yet rebased
+  on it, falsely. Any commit by the implementer or a fixer that changes the spec's
   `## Proof obligations` section, `AGENTS.md`'s `## Evidence kinds` section or a plan's
   `**Proves:**` line is a STOP, checked with the evidence-folder check below. An author of the
   code cannot loosen what its code is measured against.
 - It follows each obligation's Method and writes only under
   `docs/superpowers/evidence/<feature>/slice-<N>/`: the artefact files, and a `results.json`
-  (per obligation: id, claim, and one entry per row with its label, expected, measured,
-  status — `pass`, `fail` or `not-measured` — an empty `reason`, and the artefact files the
-  row shows). It writes no prose for the PR.
+  (per obligation: id, heading, the artefact files with their captions, and one entry per
+  row with its label, expected, measured, status — `pass`, `fail` or `not-measured` — and an
+  empty `reason`). It writes no prose for the PR.
 - **What the PR shows is rendered by a script, not written by the agent.**
   `evidence render` builds `## Evidence` and the evidence lines of `## Needs you` from
   `results.json` alone. It escapes table cells, refuses any label, value or reason that
@@ -251,9 +253,12 @@ implementer → review → fixer (→ second review → second fixer in the heav
 - Before each evidence run, the orchestrator moves the slice's folder out of the tree, into a
   private temporary directory, keeping only the previous `results.json` aside for its row
   labels, and gives the agent an empty folder. Stale artefacts of rows that no longer exist
-  never survive a re-measure.
+  never survive a re-measure. The move is not committed: the branch never carries a commit
+  that removes the folder, only the one that replaces its content after the measurement.
 - Between the first measurement and the repair, and in a fix-up for the whole run of the
-  fixers, the folder sits outside the tree, so no fixer can commit or edit it.
+  fix-up's agents, the folder sits outside the tree, so no fixer can edit it; each of those
+  agents is told the folder is absent on purpose and must not be staged or restored, and a
+  commit of theirs that touches it is caught by the check above.
 
 **An evidence run that produces nothing usable** — the agent fails, `results.json` is missing
 or does not validate, an obligation the slice proves is absent, a row has no status — is
@@ -330,6 +335,11 @@ else in the body is rewritten. If that leaves `## Needs you` with no line, the s
 removed; if the body had none and evidence now needs one, it is created in its place after
 `## Why`. The fix-up's comment opens with the new evidence `## Needs you` lines, as it does
 for the other kinds, and says the evidence was measured again.
+
+In a fix-up the frozen objective (§ 8) is taken from the slice's tip before the fix-up, and
+the slice's evidence folder is moved out of the tree, uncommitted, before the fix-up's first
+agent runs. A fix-up that changed no code moves it back and commits nothing; one that
+changed code ends with one `docs(evidence): slice <N>` commit carrying the new measurement.
 
 Slices restacked on top of a fixed-up slice are not measured again. Their links are pointed at
 their new commits.
@@ -463,6 +473,20 @@ Spec review round 2 (adversarial, security and the security follow-up):
   connector tools are loaded only when searched for; a false STOP there must be avoided.
 - *Forwarded to the plan gate:* the exact private temporary directory for the moved folder
   and the parent checkout.
+
+Plan review:
+
+- **Bubbled up from plan review (round 1)** — § 8's description of `results.json` now matches
+  the schema the plans build and § 10's own example shows: per obligation an id, a heading
+  and the artefact files with their captions, and per row a label, expected, measured,
+  status and an empty reason. The earlier sentence (a claim per obligation, artefact files
+  per row) disagreed with both, and the schema is a load-bearing line.
+- **Bubbled up from plan review (round 1)** — in a fix-up the frozen objective is taken from
+  the slice's tip before the fix-up, not from its parent, because a parent that gained plans
+  or a spec since would stop a slice not yet rebased on it, falsely; and the evidence folder
+  is moved out of the tree uncommitted (§ 8, § 11), so no commit that removes it ever exists:
+  a review never shows the evidence as deleted, and a fix-up that changed no code leaves the
+  branch as it was.
 
 Calls made while writing this, open to correction:
 
