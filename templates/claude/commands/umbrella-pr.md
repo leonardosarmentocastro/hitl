@@ -69,7 +69,7 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
    `ref` for the stack block in step 2. The wipe branch is never a stack-table row.
 2. Build the body: everything under the handover document's `## Umbrella PR body` heading,
    a `###` ticket line included, stopping at the first `##` heading that is not
-   `## TL;DR`, `## Why`, `## Slices` or `## Notes`, or at the end of the document. Never reshape it: a body written in an earlier shape (a
+   `## TL;DR`, `## Why`, `## Slices`, `## Evidence` or `## Notes`, or at the end of the document. Never reshape it: a body written in an earlier shape (a
    `Plan:` line first, a `## Notes` section last) opens as it is, and a heading the feature
    added to its handover document is never copied. The `<!-- stack -->` table's PR column is refreshed from
 <!-- hitl:mode installed -->
@@ -84,7 +84,53 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
    - `merged`: `Transient docs removed by <ref>.`
    - `would-build` (a dry run): `Required before merge: the wipe PR (not built in a dry run).`
    - `nothing-to-wipe`: no line.
-3. If `$ARGUMENTS` contains `--dry-run`: print the body in a fenced block and stop.
+2b. The evidence summary — a script builds it from the slices' measured results; nothing is
+   measured here and you write no row of it.
+   - When the wipe's `status` is `merged`, skip this step — leave the evidence section exactly
+     as it is: the results left the branches with the documents.
+   - `<feature>` is the handover document's basename without `.md`. In a temporary directory
+     `<tmp>`, for each stack-table row that has a PR in the step 2 list, read its
+     `results.json`: a `merged` PR's from the feature branch, any other state's from the
+     slice's own branch.
+<!-- hitl:mode installed -->
+     ```bash
+     git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"   # a merged PR
+     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # any other state
+     ```
+<!-- hitl:mode no-install -->
+     ```bash
+     git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"   # a merged PR
+     git show origin/<slice branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json > "<tmp>/slice-<N>.json"     # any other state
+     ```
+<!-- hitl:mode end -->
+     A `git show` that fails means that slice has none: delete its empty file and go on.
+   - No file at all → leave the evidence section exactly as it is; do not call the script.
+     Otherwise build the block, with one `--results` per file and one `--pr <N>=<ref>` per row
+     with a PR (`<ref>` from its record):
+<!-- hitl:mode installed -->
+     ```bash
+     node scripts/hitl/evidence.mjs summary --results "<tmp>/slice-<N>.json" --pr <N>=<ref> > "<tmp>/block.md"
+     ```
+<!-- hitl:mode no-install -->
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" summary --results "<tmp>/slice-<N>.json" --pr <N>=<ref> > "<tmp>/block.md"
+     ```
+<!-- hitl:mode end -->
+     Exit 2 → there is no block: leave the evidence section exactly as it is and report the
+     script's lines verbatim after the `created:` / `updated:` line. Never stop for it.
+   - With a block, the new body (step 2's copy, written to `<tmp>/body.md`) is the output of:
+<!-- hitl:mode installed -->
+     ```bash
+     node scripts/hitl/evidence.mjs splice --body "<tmp>/body.md" --block "<tmp>/block.md"
+     ```
+<!-- hitl:mode no-install -->
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" splice --body "<tmp>/body.md" --block "<tmp>/block.md"
+     ```
+<!-- hitl:mode end -->
+     Its exit 2 → keep step 2's copy and report `evidence not refreshed: <the script's line>`.
+3. If `$ARGUMENTS` contains `--dry-run`: print the body after step 2b in a fenced block and
+   stop.
 <!-- hitl:mode installed -->
 4. Otherwise:
    ```bash
@@ -99,8 +145,15 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
      Report `created: <ref> (draft)` with `<ref>` from the returned record.
    - PR exists: fetch its body (`scripts/hitl/pr.sh view N`, the `body` field). Replace ONLY
      the text between `<!-- stack -->` and `<!-- /stack -->` with the refreshed table and its wipe line; leave
-     every other byte untouched. If the markers are absent, report
-     `refused: <ref> has a hand-written body without stack markers` and stop. Otherwise
+     every byte outside the stack markers and the evidence markers untouched. If the stack
+     markers are absent, report
+     `refused: <ref> has a hand-written body without stack markers` and stop. When step 2b
+     produced a block, write the body with the stack replaced to `<tmp>/body.md` and replace
+     its evidence section with
+     `node scripts/hitl/evidence.mjs splice --body "<tmp>/body.md" --block "<tmp>/block.md"`;
+     a body without the evidence markers gains the block at its end. Its exit 2 → keep the
+     body with only the stack replaced and add `evidence not refreshed: <the script's line>`
+     to the report. Otherwise leave the evidence section exactly as it is. Then
      `scripts/hitl/pr.sh edit N --body-file <tmp>` and report `updated: <ref>`, `<ref>` being that record's `ref`.
 <!-- hitl:mode no-install -->
 4. Otherwise:
@@ -116,8 +169,15 @@ node "${CLAUDE_PLUGIN_ROOT}/runtime/context.mjs" --repo "$PWD" --plugin-root "${
      Report `created: <ref> (draft)` with `<ref>` from the returned record.
    - PR exists: fetch its body (`"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" view N`, the `body` field). Replace ONLY
      the text between `<!-- stack -->` and `<!-- /stack -->` with the refreshed table and its wipe line; leave
-     every other byte untouched. If the markers are absent, report
-     `refused: <ref> has a hand-written body without stack markers` and stop. Otherwise
+     every byte outside the stack markers and the evidence markers untouched. If the stack
+     markers are absent, report
+     `refused: <ref> has a hand-written body without stack markers` and stop. When step 2b
+     produced a block, write the body with the stack replaced to `<tmp>/body.md` and replace
+     its evidence section with
+     `node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" splice --body "<tmp>/body.md" --block "<tmp>/block.md"`;
+     a body without the evidence markers gains the block at its end. Its exit 2 → keep the
+     body with only the stack replaced and add `evidence not refreshed: <the script's line>`
+     to the report. Otherwise leave the evidence section exactly as it is. Then
      `"${CLAUDE_PLUGIN_ROOT}/runtime/pr/pr.sh" edit N --body-file <tmp>` and report `updated: <ref>`, `<ref>` being that record's `ref`.
 <!-- hitl:mode end -->
 5. Never mark the PR ready for review; never merge.

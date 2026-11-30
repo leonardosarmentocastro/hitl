@@ -431,6 +431,10 @@ with a reason.
   objective's text is held to the slice's tip before the fix-up, not to its parent.
 - **Restacked slices are re-linked.** Slices restacked on a fixed-up slice are not measured
   again: their PR bodies are linked to their new evidence commits.
+- **The umbrella summary.** `/hitl:umbrella-pr` refreshes the umbrella PR's `## Evidence` whenever
+  it refreshes the stack, from the slices' results on the feature branch (merged slices) or
+  the slice's branch; once the wipe has merged the section stays as it last was; nothing is
+  measured again.
 
 ## Review gates
 
@@ -504,6 +508,10 @@ repo-specific reviewer context comes from the project memory (its `review-contex
 - A slice PR ends with one `<details>` block whose summary is exactly
   `For agents — skip when reviewing`. The label addresses the human; an agent told to read
   the PR body reads the fold. It holds the `Plan:` line and `## Review decisions`.
+- The umbrella PR shows `## Evidence` after its slices when the feature has proof
+  obligations — one row per obligation with the slice PR that proved it and its rows passing
+  out of the total, then every row still failing or unmeasured with its reason; a script
+  builds it and nobody writes it by hand.
 
 <!-- hitl:knob pr-body-sections -->
 - Every PR body has a `## TL;DR`: 1 to 3 bullets, each one line of about 15 words at

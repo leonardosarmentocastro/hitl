@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderAll, THIS_REPO_CHOICES } from "../../installer/lib.mjs";
+import { renderAll, renderPlugin, THIS_REPO_CHOICES } from "../../installer/lib.mjs";
 
 const ROOT = process.cwd();
 
@@ -67,7 +67,20 @@ describe("PR body TL;DR (installed render)", () => {
     expect(body).toContain("never one bullet per slice");
     const cmd = installed.get(".claude/commands/umbrella-pr.md")!.content;
     expect(cmd).toContain("everything under the handover document's `## Umbrella PR body` heading");
-    expect(cmd).toContain("`## TL;DR`, `## Why`, `## Slices` or `## Notes`");
+    expect(i("<!-- evidence -->")).toBeGreaterThan(i("<!-- /stack -->"));
+    expect(body).toContain(
+      "<!-- evidence -->\n## Evidence\n\n_No slice has measured its evidence yet._\n<!-- /evidence -->",
+    );
+    expect(agent).toContain("`**Proves:**` line other than `none`");
+    expect(cmd).toContain("`## TL;DR`, `## Why`, `## Slices`, `## Evidence` or `## Notes`");
+    expect(cmd).toContain("node scripts/hitl/evidence.mjs summary");
+    expect(cmd).toContain("node scripts/hitl/evidence.mjs splice");
+    expect(cmd).toContain(
+      "git show origin/<feature-branch>:docs/superpowers/evidence/<feature>/slice-<N>/results.json",
+    );
+    expect(cmd).toContain("leave the evidence section exactly as it is");
+    const plugin = renderPlugin(ROOT).get("commands/umbrella-pr.md")!.content;
+    expect(plugin).toContain('node "${CLAUDE_PLUGIN_ROOT}/runtime/evidence.mjs" summary');
     expect(cmd).toContain("opens as it is");
     expect(cmd).not.toContain("everything from `Plan:`");
   });
@@ -87,6 +100,7 @@ describe("PR body TL;DR (installed render)", () => {
     expect(pr).toContain("TL;DR, Why, Needs you, Evidence, then the fold");
     expect(pr).toContain("at its full length");
     expect(pr).toContain("In a fix-up, the same lines open the comment the fix-up posts");
+    expect(pr).toContain("The umbrella PR shows `## Evidence`");
     expect(doc).toContain(
       "A fix-up that changes a slice's code measures that slice's evidence again",
     );
