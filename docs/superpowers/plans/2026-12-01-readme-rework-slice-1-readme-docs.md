@@ -1,6 +1,7 @@
 # README rework — slice 1: readme-docs — Implementation Plan
 
 **Owns:** The new README, the five docs pages, the two drawings with their scripts, the `AGENTS.md` line and the docs test.
+**Proves:** O1, O2, O3, O4
 **Reviewed:** round 1 (2026-12-01) · round 2 (2026-12-01).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
