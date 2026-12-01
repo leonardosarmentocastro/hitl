@@ -1,7 +1,7 @@
 # README rework — slice 1: readme-docs — Implementation Plan
 
 **Owns:** The new README, the five docs pages, the two drawings with their scripts, the `AGENTS.md` line and the docs test.
-**Reviewed:** round 1 (2026-12-01).
+**Reviewed:** round 1 (2026-12-01) · round 2 (2026-12-01).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -130,8 +130,8 @@ The still shows every act at its end state (spec, "The drawings", *Reduced motio
 
 - `during(...wins)` takes a trailing options object `{ still: boolean }`, default `false`.
   `from(p)` passes `{ still: true }`. Collect each generated class with its flag.
-- The one `during` call that is also part of the still: the "complete" lane's pill
-  (`LANES[2].pill`) — pass `{ still: true }` there.
+- The one `during` call that is also part of the still: the lane pill inside `LANES.map` —
+  pass `{ still: l === LANES[2] }`, so only the "complete" lane is lit.
 - `slide(...)` records its class with its end offset.
 - Frame cyclers: the first group of every `hw-c` cycle and of every `hw-i` pair gets a second
   class, `hw-c0` / `hw-i0`.
@@ -153,7 +153,9 @@ css.push(
   `stills` holds the classes flagged `still: true`; `slides` the slide classes. Elements keep
   exactly one class in their `class` attribute, except the frame groups, whose attribute
   starts with `hw-c` or `hw-i` — keep that order so `[class^="hw-"]` matches them.
-- Result to check by eye in Step 7: no act dimmed; no lamp lit on any sign; no speech bubble;
+- Result to check by eye in Step 7: no act dimmed; the spec written; only the "complete"
+  lane lit, the other two not; the findings table full; the findings sorted into the trays;
+  the spec stamped; the three slices stacked; no lamp lit on any sign; no speech bubble;
   no slice on the wheel; lever pulled; the three PRs, the umbrella, the seated human and both
   stamps present; the notes sheet beside the typewriter; the letter on the agent's desk.
 
@@ -322,8 +324,8 @@ Content and sources: the spec's table under "docs pages". Take the text from tod
 - `docs/install-into-repo.md` has three sections after the TL;DR: `/hitl:init` and `--adopt`;
   the table of what lands; "Plugin mode and installed mode" (memory on the machine, code
   hosts, the wipe PR, `/hitl:cleanup`, `/hitl:merge-stack`).
-- `docs/updating.md`: auto-update, manual update commands, `/hitl:diff`, `/hitl:customize`,
-  `/hitl:help`.
+- `docs/updating.md`: auto-update, manual update commands followed by "then start a new
+  session or run `/reload-plugins`", `/hitl:diff`, `/hitl:customize`, `/hitl:help`.
 - `docs/developing.md`: the three commands, the drift rule, one paragraph on
   `.github/art/` ("edit the script, run it, commit script and SVG together; the look is
   checked by eye"), and a link to `../AGENTS.md` for the manifest and releases.
@@ -394,7 +396,7 @@ describe("the README", () => {
       expect(tag).toMatch(/alt="[^"]{20,}"/);
     }
     const acts = readme.match(/<img[^>]*src="\.github\/art\/how-it-works\.svg"[^>]*>/)?.[0] ?? "";
-    for (const act of ["interview", "review", "verdict", "build"])
+    for (const act of ["interview", "findings", "verdict", "build"])
       expect(acts.toLowerCase()).toContain(act);
   });
 });
@@ -403,7 +405,8 @@ describe("the README", () => {
 - [ ] **Step 2: Run and see them fail**
 
 Run: `pnpm test -- docs.test.ts`
-Expected: "is at most 150 lines" fails (345); the table tests fail (`firstCells` undefined).
+Expected: "is at most 150 lines" fails (345); the table tests fail (`firstCells` undefined);
+"gives both drawings alt text" fails (today's README shows `.github/logo.svg`).
 
 - [ ] **Step 3: Write `firstCells` in `docs.test.ts`**
 
