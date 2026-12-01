@@ -1,0 +1,28 @@
+Commands (README first cells, /hitl: prefix removed, sorted) vs commands/*.md
+README (14)      commands/ (14)
+brainstorming    brainstorming
+cleanup          cleanup
+customize        customize
+diff             diff
+grill-me         grill-me
+handover         handover
+help             help
+implement-stack  implement-stack
+init             init
+merge-stack      merge-stack
+review-plan      review-plan
+review-slice     review-slice
+review-spec      review-spec
+umbrella-pr      umbrella-pr
+
+Agents (README first cells, sorted) vs agents/*.md
+README (9)            agents/ (9)
+adversarial-reviewer  adversarial-reviewer
+evidence              evidence
+fixer                 fixer
+handover              handover
+implementer           implementer
+plan-reviewer         plan-reviewer
+security-reviewer     security-reviewer
+slice-reviewer        slice-reviewer
+spec-reviewer         spec-reviewer

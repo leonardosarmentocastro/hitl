@@ -1,0 +1,5 @@
+BASE=https://github.com/leonardosarmentocastro/hitl
+$ curl -sL -o logo.svg -w '%{http_code} %{content_type}' $BASE/raw/docs/readme-rework-slice-1-readme-docs/.github/art/logo.svg
+200 image/svg+xml
+$ curl -sL -o how-it-works.svg -w '%{http_code} %{content_type}' $BASE/raw/docs/readme-rework-slice-1-readme-docs/.github/art/how-it-works.svg
+200 image/svg+xml

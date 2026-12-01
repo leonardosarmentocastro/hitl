@@ -1,0 +1,21 @@
+old heading (origin/main README.md) | new place on the slice branch
+Why hitl | docs/how-it-works.md, heading Why: the two bad outcomes and the split loop
+Without hitl | docs/how-it-works.md, heading Why: left column of the Without hitl / With hitl table, all six items
+With hitl | docs/how-it-works.md, heading Why: right column of the Without hitl / With hitl table, all six items
+How it works | docs/how-it-works.md, headings The chain, step by step (diagram, six steps, round cap) and Review modes (three modes); README How it works keeps the drawing and a link
+Where you decide, and where the agents work | docs/how-it-works.md, heading Where you decide, and where the agents work: same five-row table
+Install | README, heading Quick start: prerequisites and the four install commands; docs/install-into-repo.md, heading /hitl:init and --adopt: /hitl:init and --adopt text
+Your first feature | docs/how-it-works.md, heading Your first feature: the CSV export walk-through, now started with /hitl:brainstorming
+Evidence in the pull request | docs/evidence.md, headings Proof obligations, Kinds, Two examples and Not yet observed
+Evidence kinds | docs/evidence.md, heading Two examples: fenced example block opening with Evidence kinds
+figma-match | docs/evidence.md, heading Two examples: figma-match kind inside the fenced example, Method to Touches
+skill-scenario | docs/evidence.md, heading Two examples: skill-scenario kind inside the fenced example
+Proof obligations | docs/evidence.md, heading Two examples: second fenced example block opening with Proof obligations
+O1 — The Settings screen matches its design | docs/evidence.md, heading Two examples: example obligation O1 with Kind, Claim and Reference
+O2 — The export skill writes the report in an empty project | docs/evidence.md, heading Two examples: example obligation O2 with Kind, Claim and Reference
+What lands in your repository | docs/install-into-repo.md, heading What lands in your repository: same seven-row table and the wipe paragraph
+Use it without installing | docs/install-into-repo.md, heading Plugin mode and installed mode: all paragraphs and the five bullets
+Make it yours, keep it current | docs/updating.md, headings New versions, /hitl:diff, /hitl:customize and /hitl:help; README Staying up to date summarises it
+The ideas behind it | docs/how-it-works.md, heading The ideas behind it: same five bullets
+Developing | docs/developing.md, headings The three commands, The drift rule, Manifest and releases; Pairs well with Matt Pocock's skills paragraph dropped, the spec's reason: the quick start now says it (README Quick start, Optional bullet)
+License | README, heading License: [MIT](LICENSE)
