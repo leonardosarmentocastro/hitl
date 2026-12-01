@@ -96,6 +96,19 @@ function brokenIn(md: string, dir: string): string[] {
   });
 }
 
+// For the first table after the line that equals `heading` (outside fences), the first cell
+// of every body row with its backticks removed.
+function firstCells(md: string, heading: string): string[] {
+  const lines = blankFences(md).split("\n");
+  let i = lines.indexOf(heading);
+  if (i === -1) return [];
+  while (i < lines.length && !lines[i].trimStart().startsWith("|")) i++;
+  const cells: string[] = [];
+  for (i += 2; i < lines.length && lines[i].trimStart().startsWith("|"); i++)
+    cells.push(lines[i].trim().slice(1).split("|")[0].replace(/`/g, "").trim());
+  return cells;
+}
+
 const broken = (page: string) => brokenIn(read(page), dirname(join(ROOT, page)));
 
 describe("the drawings", () => {
@@ -181,4 +194,65 @@ describe("the pages", () => {
       expect(bullets.length).toBeGreaterThan(0);
       expect(bullets.length).toBeLessThanOrEqual(5);
     });
+});
+
+describe("the README", () => {
+  const readme = read("README.md");
+  const files = (dir: string) =>
+    readdirSync(join(ROOT, dir))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => f.slice(0, -3))
+      .sort();
+
+  it("is at most 150 lines", () => {
+    expect(readme.trimEnd().split("\n").length).toBeLessThanOrEqual(150);
+  });
+  it("lists the commands a person types, then the ones the chain runs", () => {
+    expect(firstCells(readme, "### You type these")).toEqual(
+      [
+        "brainstorming",
+        "grill-me",
+        "implement-stack",
+        "merge-stack",
+        "init",
+        "diff",
+        "customize",
+        "help",
+        "cleanup",
+      ].map((c) => `/hitl:${c}`),
+    );
+    expect(firstCells(readme, "### The chain runs these for you")).toEqual(
+      ["review-spec", "review-plan", "handover", "review-slice", "umbrella-pr"].map(
+        (c) => `/hitl:${c}`,
+      ),
+    );
+  });
+  it("lists every command file and no other", () => {
+    const listed = [
+      ...firstCells(readme, "### You type these"),
+      ...firstCells(readme, "### The chain runs these for you"),
+    ];
+    expect(listed.sort()).toEqual(
+      files("commands")
+        .map((c) => `/hitl:${c}`)
+        .sort(),
+    );
+  });
+  it("lists every agent file and no other", () => {
+    expect(firstCells(readme, "## Agents").sort()).toEqual(files("agents"));
+  });
+  it("reads first cells only: a name in prose is not a listing", () => {
+    const md =
+      "help and evidence in prose\n\n## Agents\n\n| Agent | Does |\n|---|---|\n| `fixer` | x |\n";
+    expect(firstCells(md, "## Agents")).toEqual(["fixer"]);
+  });
+  it("gives both drawings alt text", () => {
+    for (const src of [".github/art/logo.svg", ".github/art/how-it-works.svg"]) {
+      const tag = readme.match(new RegExp(`<img[^>]*src="${src}"[^>]*>`))?.[0];
+      expect(tag).toMatch(/alt="[^"]{20,}"/);
+    }
+    const acts = readme.match(/<img[^>]*src="\.github\/art\/how-it-works\.svg"[^>]*>/)?.[0] ?? "";
+    for (const act of ["interview", "findings", "verdict", "build"])
+      expect(acts.toLowerCase()).toContain(act);
+  });
 });
