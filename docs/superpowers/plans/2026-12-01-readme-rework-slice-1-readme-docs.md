@@ -1,6 +1,7 @@
 # README rework — slice 1: readme-docs — Implementation Plan
 
 **Owns:** The new README, the five docs pages, the two drawings with their scripts, the `AGENTS.md` line and the docs test.
+**Reviewed:** round 1 (2026-12-01).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -31,7 +32,10 @@ first; this plan does not repeat its outline of the README or its table of docs 
 - The drawings are plain SVG with CSS animation and no `<script>`.
 - TDD: each task's failing test is written and seen to fail before its files are written.
 - The slice branch keeps the `docs/` prefix.
-- ~14 files changed; under the 20-file tripwire.
+- 18 paths change (10 created, 3 modified, 5 deleted), 20 with the spec and this plan: at the
+  tripwire. Justification: it is one capability — the drawings have no test of their own
+  beyond reproduction, so splitting them off would cut below the thinness floor (spec, "My
+  calls": one slice, not two).
 
 ## Review Focus
 
@@ -41,7 +45,9 @@ Each line is pinned by a test named in the task that owns it.
    checked as a link — Task 2.
 2. A heading inside a fenced code block (`## Evidence kinds` in an example) must not count
    as an anchor — Task 2.
-3. A link to a directory (`commands/`) resolves when the directory exists — Task 2.
+3. A link to a directory (`commands/`) resolves when the directory exists, and a missing
+   file, directory or anchor is reported — Task 2, "reports what does not resolve, and only
+   that".
 4. An HTML `<img src>` (the centred logo) is checked like a Markdown link — Task 2.
 5. A word such as `help` or `evidence` in README prose must not count as a listed command
    or agent: only first cells of the three tables do — Task 3.
@@ -69,7 +75,7 @@ Each line is pinned by a test named in the task that owns it.
 // scripts/__tests__/docs.test.ts
 // The README, the docs pages and the drawings: what would otherwise rot silently.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -83,6 +89,8 @@ describe("the drawings", () => {
       const out = mkdtempSync(join(tmpdir(), "hitl-art-"));
       const r = spawnSync("node", [join(ROOT, `.github/art/${name}.mjs`), out]);
       expect(r.status).toBe(0);
+      expect(r.stdout.toString()).toBe("");
+      expect(readdirSync(out)).toEqual([`${name}.svg`]);
       expect(readFileSync(join(out, `${name}.svg`), "utf8")).toBe(read(`.github/art/${name}.svg`));
     });
     it(`${name}.svg holds still under reduced motion and carries no script`, () => {
@@ -127,7 +135,9 @@ The still shows every act at its end state (spec, "The drawings", *Reduced motio
 - `slide(...)` records its class with its end offset.
 - Frame cyclers: the first group of every `hw-c` cycle and of every `hw-i` pair gets a second
   class, `hw-c0` / `hw-i0`.
-- After all acts are built, push one rule to `css`:
+- After the four `dims` rectangles are built (they call `during` too) and immediately before
+  the `svg` template, push one rule to `css` — it must be the last rule, because
+  `[class^="hw-"]` and `.hw-oN` have the same specificity:
 
 ```js
 css.push(
@@ -197,8 +207,12 @@ git commit -m "docs(art): the logo and how-it-works drawings, reproducible from 
   `docs/*.md` (not `docs/superpowers/`), repo-relative; `outsideFences(md: string): string` —
   the text with every fenced code block's lines blanked; `links(md: string): string[]` — every
   Markdown link target and every `<img src>` value outside fences; `anchors(md: string):
-  Set<string>` — the GitHub slug of every heading outside fences; `broken(page: string):
-  string[]` — the links of that page that do not resolve.
+  Set<string>` — the GitHub slug of every heading outside fences; `brokenIn(md: string, dir:
+  string): string[]` — the links of that text that do not resolve from the absolute directory
+  `dir`; `broken(page: string): string[]` — `brokenIn` of that page's text and directory.
+  `outsideFences` also blanks inline code spans (text between backticks on one line), so link
+  syntax quoted in backticks is not a link; `anchors` reads headings from text whose fences
+  are blanked but whose inline code is kept, since a heading may contain backticks.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -219,6 +233,20 @@ describe("the link reader", () => {
   });
   it("slugs headings the way GitHub does, outside fences only", () => {
     expect([...anchors(md)]).toEqual(["title", "hitlinit--what-it-writes"]);
+  });
+  it("does not read link syntax quoted in inline code", () => {
+    expect(links("a `[<label>](<url>)` line and [real](a.md)")).toEqual(["a.md"]);
+  });
+  it("reports what does not resolve, and only that", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hitl-links-"));
+    writeFileSync(join(dir, "a.md"), "# A\n\n## Real part\n");
+    mkdirSync(join(dir, "sub"));
+    const page = [
+      "## Local", "[1](a.md) [2](a.md#real-part) [3](sub/) [4](#local)",
+      "[5](https://e.com) [6](mailto:a@b.c)",
+      "[7](gone.md) [8](a.md#no-such-part) [9](nosuch/) [10](#nowhere)",
+    ].join("\n");
+    expect(brokenIn(page, dir)).toEqual(["gone.md", "a.md#no-such-part", "nosuch/", "#nowhere"]);
   });
 });
 
@@ -270,10 +298,14 @@ In `review-modes.test.ts`, repoint the README assertions (keep the `commands/hel
 - [ ] **Step 2: Run and see them fail**
 
 Run: `pnpm test -- docs.test.ts review-modes.test.ts`
-Expected: the two reader tests fail (`links` is not defined); "there are five docs pages"
-fails with an empty list; the two repointed tests fail on a missing file.
+Expected: `docs.test.ts` fails to collect with `ReferenceError: PAGES is not defined` (it is
+read while the tests are being declared), so none of its tests run, Task 1's included; in
+`review-modes.test.ts` the two repointed tests fail on the missing `docs/how-it-works.md`.
 
-- [ ] **Step 3: Write `PAGES`, `outsideFences`, `links`, `anchors`, `broken` in `docs.test.ts`**
+- [ ] **Step 3: Write `PAGES`, `outsideFences`, `links`, `anchors`, `brokenIn`, `broken` in `docs.test.ts`**
+
+Declare them above the first `describe` that uses them. Run `pnpm test -- docs.test.ts`:
+the reader tests and Task 1's pass; "there are five docs pages" fails with `[]`.
 
 - [ ] **Step 4: Write the five pages**
 
@@ -335,7 +367,7 @@ describe("the README", () => {
     readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
 
   it("is at most 150 lines", () => {
-    expect(readme.split("\n").length).toBeLessThanOrEqual(150);
+    expect(readme.trimEnd().split("\n").length).toBeLessThanOrEqual(150);
   });
   it("lists the commands a person types, then the ones the chain runs", () => {
     expect(firstCells(readme, "### You type these")).toEqual(
@@ -361,11 +393,12 @@ describe("the README", () => {
       const tag = readme.match(new RegExp(`<img[^>]*src="${src}"[^>]*>`))?.[0];
       expect(tag).toMatch(/alt="[^"]{20,}"/);
     }
+    const acts = readme.match(/<img[^>]*src="\.github\/art\/how-it-works\.svg"[^>]*>/)?.[0] ?? "";
+    for (const act of ["interview", "review", "verdict", "build"])
+      expect(acts.toLowerCase()).toContain(act);
   });
 });
 ```
-
-Add `readdirSync` to the `node:fs` import.
 
 - [ ] **Step 2: Run and see them fail**
 
