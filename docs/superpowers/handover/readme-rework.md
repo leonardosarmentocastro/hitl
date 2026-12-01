@@ -9,7 +9,7 @@ Spec(s): docs/superpowers/specs/2026-12-01-readme-rework-design.md
 
 | slice | plan | branch | parent | status | owns |
 |---|---|---|---|---|---|
-| 1 | docs/superpowers/plans/2026-12-01-readme-rework-slice-1-readme-docs.md | docs/readme-rework-slice-1-readme-docs | docs/readme-rework | todo | The new README, the five docs pages, the two drawings with their scripts, the `AGENTS.md` line and the docs test. |
+| 1 | docs/superpowers/plans/2026-12-01-readme-rework-slice-1-readme-docs.md | docs/readme-rework-slice-1-readme-docs | docs/readme-rework | open #94 | The new README, the five docs pages, the two drawings with their scripts, the `AGENTS.md` line and the docs test. |
 
 ## Umbrella PR body
 
