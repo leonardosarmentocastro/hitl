@@ -1,6 +1,10 @@
-// Throwaway spike: logo direction B in a 1930s "Fleischer / Cuphead" animation idiom.
-// Usage: node gen-cuphead.mjs <out dir> [<svg to show next to it>]
-import { writeFileSync, readFileSync } from "node:fs";
+// The hitl logo: a robot on a hamster wheel dangles a golden sparkle in front of a running
+// human. Eight drawings at twelve a second, in a 1930s cartoon style; plain SVG with CSS
+// animation, holding still on its first drawing under reduced motion. Seeded, so every run
+// writes the same file.
+// Usage: node .github/art/logo.mjs [<out dir>]  (default: this script's directory)
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const N = 8; // drawings per loop
 const MS = 83; // 12 drawings a second ("on twos" of 24 fps)
@@ -14,7 +18,7 @@ const WOOD = "#b9783a";
 const GOLD = "#f2b632";
 
 let seed = 11;
-const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const f1 = (v) => Number(v).toFixed(1);
 const j = (v, a = 0.7) => f1(v + (rnd() * 2 - 1) * a);
 const hose = (a, c, b, w = 7) =>
@@ -137,7 +141,7 @@ function frame(i) {
     </g>`;
 
   const weave = `translate(${f1(rnd() * 1.6 - 0.8)} ${f1(rnd() * 1.6 - 0.8)})`;
-  return `<g class="cf" style="animation-delay:${i * MS}ms">
+  return `<g class="${i === 0 ? "cf cf0" : "cf"}" style="animation-delay:${i * MS}ms">
   <g transform="${weave}" filter="url(#ink${i % 3})">
     <ellipse cx="170" cy="320" rx="92" ry="8" fill="${INK}" opacity=".22"/>
     <path d="M170 195 L120 318 M170 195 L220 318 M98 318 L242 318" stroke="#8a6238" stroke-width="8" fill="none" stroke-linecap="round"/>
@@ -162,6 +166,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 -10 390 345" wi
 <style>
 .cf{visibility:hidden;animation:show ${N * MS}ms step-end infinite}
 @keyframes show{0%{visibility:visible}${100 / N}%{visibility:hidden}100%{visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.cf{animation:none}.cf0{visibility:visible}}
 </style>
 <defs>
   <clipPath id="card"><rect x="20" y="-10" width="390" height="345" rx="20"/></clipPath>
@@ -184,20 +189,5 @@ ${Array.from({ length: N }, (_, i) => frame(i)).join("\n")}
 </g>
 </svg>`;
 
-const out = process.argv[2];
-writeFileSync(`${out}/logo-b-cuphead.svg`, svg);
-const prev = process.argv[3] ? readFileSync(process.argv[3], "utf8") : "";
-const at = (s, w) => s.replace(/width="\d+" height="\d+"/, `width="${w}"`);
-writeFileSync(
-  `${out}/screen.html`,
-  `<h2>Logo B — 1930s cartoon, Cuphead-style motion (spike)</h2>
-<p class="subtitle">Left: new. Right: the version you saved. Both are plain SVG, no script.</p>
-<div style="display:flex;gap:36px;align-items:flex-end;flex-wrap:wrap">
-  <div><div class="label">New — 8 drawings, 12 a second</div>${at(svg, 400)}</div>
-  <div><div class="label">Saved — 4 drawings, 8 a second</div>${at(prev, 300)}</div>
-</div>
-<div style="display:flex;gap:36px;align-items:flex-end;margin-top:24px">
-  <div><div class="label">Small</div>${at(svg, 130)}</div>
-  <div><div class="label">Icon</div>${at(svg, 52)}</div>
-</div>`,
-);
+const out = process.argv[2] ?? import.meta.dirname;
+writeFileSync(join(out, "logo.svg"), svg);
