@@ -1,5 +1,7 @@
 # README rework — design
 
+**Review mode:** simple
+
 ## Intent
 
 A newcomer who lands on this repository should know, in about a minute of scanning, what hitl
