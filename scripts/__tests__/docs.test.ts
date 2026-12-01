@@ -1,13 +1,102 @@
 // scripts/__tests__/docs.test.ts
 // The README, the docs pages and the drawings: what would otherwise rot silently.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+
+// README.md and every docs/*.md page (docs/superpowers/ is transient and not a page).
+const PAGES = [
+  "README.md",
+  ...readdirSync(join(ROOT, "docs"))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => `docs/${f}`),
+];
+
+// The text with every fenced code block's lines (fences included) blanked.
+function blankFences(md: string): string {
+  let fence: string | null = null;
+  return md
+    .split("\n")
+    .map((line) => {
+      const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+      if (fence === null) {
+        if (!m) return line;
+        fence = m[1];
+        return "";
+      }
+      if (
+        m &&
+        m[1][0] === fence[0] &&
+        m[1].length >= fence.length &&
+        !line.trim().slice(m[1].length)
+      )
+        fence = null;
+      return "";
+    })
+    .join("\n");
+}
+
+// The text with fenced code blocks and inline code spans blanked: what is left is read as Markdown.
+function outsideFences(md: string): string {
+  return blankFences(md)
+    .split("\n")
+    .map((line) => line.replace(/(`+)[^`]*?\1/g, ""))
+    .join("\n");
+}
+
+// Every Markdown link target and every <img src> value outside fences, in document order.
+function links(md: string): string[] {
+  const re = /!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*?\bsrc="([^"]+)"/g;
+  return [...outsideFences(md).matchAll(re)].map((m) => m[1] ?? m[2]);
+}
+
+// The GitHub slug of every heading outside fences (inline code kept: a heading may hold it).
+function anchors(md: string): Set<string> {
+  const seen = new Map<string, number>();
+  const out = new Set<string>();
+  for (const line of blankFences(md).split("\n")) {
+    const m = line.match(/^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/);
+    if (!m) continue;
+    const base = m[1]
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} _-]/gu, "")
+      .replace(/ /g, "-");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    out.add(n === 0 ? base : `${base}-${n}`);
+  }
+  return out;
+}
+
+// The links of `md` that do not resolve from the absolute directory `dir`.
+function brokenIn(md: string, dir: string): string[] {
+  return links(md).filter((link) => {
+    if (/^(https?:|mailto:)/.test(link)) return false;
+    const hash = link.indexOf("#");
+    const path = decodeURIComponent(hash === -1 ? link : link.slice(0, hash));
+    const anchor = hash === -1 ? null : link.slice(hash + 1);
+    if (path === "") return anchor !== null && !anchors(md).has(anchor);
+    const target = resolve(dir, path);
+    if (!existsSync(target)) return true;
+    if (anchor === null || !target.endsWith(".md") || !statSync(target).isFile()) return false;
+    return !anchors(readFileSync(target, "utf8")).has(anchor);
+  });
+}
+
+const broken = (page: string) => brokenIn(read(page), dirname(join(ROOT, page)));
 
 describe("the drawings", () => {
   for (const name of ["logo", "how-it-works"]) {
@@ -25,4 +114,71 @@ describe("the drawings", () => {
       expect(svg).not.toContain("<script");
     });
   }
+});
+
+describe("the link reader", () => {
+  const md = [
+    "# Title",
+    "",
+    "[a](docs/x.md#the-part) ![i](pic.svg) [ext](https://e.com) [m](mailto:a@b.c)",
+    '<p align="center"><img src=".github/art/logo.svg" alt="x" /></p>',
+    "```markdown",
+    "## Not a heading",
+    "[nope](missing.md)",
+    "```",
+    "## `/hitl:init` — what it writes!",
+  ].join("\n");
+  it("reads Markdown links and image sources, outside fences only", () => {
+    expect(links(md)).toEqual([
+      "docs/x.md#the-part",
+      "pic.svg",
+      "https://e.com",
+      "mailto:a@b.c",
+      ".github/art/logo.svg",
+    ]);
+  });
+  it("slugs headings the way GitHub does, outside fences only", () => {
+    expect([...anchors(md)]).toEqual(["title", "hitlinit--what-it-writes"]);
+  });
+  it("does not read link syntax quoted in inline code", () => {
+    expect(links("a `[<label>](<url>)` line and [real](a.md)")).toEqual(["a.md"]);
+  });
+  it("reports what does not resolve, and only that", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hitl-links-"));
+    writeFileSync(join(dir, "a.md"), "# A\n\n## Real part\n");
+    mkdirSync(join(dir, "sub"));
+    const page = [
+      "## Local",
+      "[1](a.md) [2](a.md#real-part) [3](sub/) [4](#local)",
+      "[5](https://e.com) [6](mailto:a@b.c)",
+      "[7](gone.md) [8](a.md#no-such-part) [9](nosuch/) [10](#nowhere)",
+    ].join("\n");
+    expect(brokenIn(page, dir)).toEqual(["gone.md", "a.md#no-such-part", "nosuch/", "#nowhere"]);
+  });
+});
+
+describe("the pages", () => {
+  it("there are five docs pages", () => {
+    expect(PAGES.filter((p) => p.startsWith("docs/")).sort()).toEqual([
+      "docs/developing.md",
+      "docs/evidence.md",
+      "docs/how-it-works.md",
+      "docs/install-into-repo.md",
+      "docs/updating.md",
+    ]);
+  });
+  for (const page of PAGES)
+    it(`${page} has no broken relative link or anchor`, () => {
+      expect(broken(page)).toEqual([]);
+    });
+  for (const page of PAGES.filter((p) => p.startsWith("docs/")))
+    it(`${page} opens with a TL;DR of at most five bullets`, () => {
+      const text = outsideFences(read(page));
+      const first = text.match(/^## .*$/m)?.[0];
+      expect(first).toBe("## TL;DR");
+      const body = text.split("## TL;DR")[1].split(/^## /m)[0];
+      const bullets = body.split("\n").filter((l) => /^- /.test(l));
+      expect(bullets.length).toBeGreaterThan(0);
+      expect(bullets.length).toBeLessThanOrEqual(5);
+    });
 });

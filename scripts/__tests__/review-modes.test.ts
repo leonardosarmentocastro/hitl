@@ -341,14 +341,14 @@ describe("doctrine and plugin commands", () => {
     expect(read("commands/help.md")).toContain("(twice in elaborate and complete mode)");
   });
 
-  it("the README describes three modes", () => {
-    expect(read("README.md")).toContain("three modes");
-    expect(read("README.md")).toContain("**complete**");
+  it("the docs describe three modes", () => {
+    expect(read("docs/how-it-works.md")).toContain("three modes");
+    expect(read("docs/how-it-works.md")).toContain("**complete**");
   });
 
-  it("/hitl:help and the README mention elaborate mode", () => {
+  it("/hitl:help and the docs mention elaborate mode", () => {
     expect(read("commands/help.md")).toContain("elaborate");
-    expect(read("README.md")).toContain("elaborate");
+    expect(read("docs/how-it-works.md")).toContain("elaborate");
   });
 });
 
