@@ -2,7 +2,7 @@
 
 **Review mode:** simple
 **Ticket:** none
-**Reviewed:** round 1 (2026-12-01).
+**Reviewed:** round 1 (2026-12-01) · round 2 (2026-12-01).
 
 ## Intent
 
@@ -76,7 +76,8 @@ whether a drawing looks right.
 
 In this order, nothing else:
 
-1. **Logo**, centred: `.github/art/logo.svg`.
+1. **Logo**, centred: `.github/art/logo.svg`, with alt text that says what the drawing
+   shows.
 2. **Title and tagline.** `# hitl`, then the existing line "Let coding agents do the typing.
    Keep the decisions." and one sentence saying what hitl is.
 3. **Three bullets** on what it does: cold reviews at every stage; small stacked PRs built
@@ -103,15 +104,17 @@ In this order, nothing else:
    - *The chain runs these for you* (5): `review-spec`, `review-plan`, `handover`,
      `review-slice`, `umbrella-pr`. One sentence says they can also be typed by hand.
 
+   One sentence under the two command tables says an installed repository gets six commands
+   without the `hitl:` prefix: these five and `implement-stack`.
+
    Then **Agents**, one table, nine rows: `spec-reviewer`, `plan-reviewer`, `slice-reviewer`,
    `adversarial-reviewer`, `security-reviewer`, `implementer`, `fixer`, `evidence`, `handover`.
-   One sentence says an installed repository gets six of them without the `hitl:` prefix:
-   the five chain commands and `implement-stack`.
 
    In all three tables the first cell of a row is the name in backticks and nothing else:
    `/hitl:<name>` for a command, `<name>` for an agent. The docs test reads those cells.
 6. **How it works.** The four-act drawing, `.github/art/how-it-works.svg`, then one line
-   linking to `docs/how-it-works.md`.
+   linking to `docs/how-it-works.md`. Its alt text tells the four acts in words: it is all a
+   screen reader, or a reader whose image failed to load, gets.
 7. **Staying up to date.** Three lines at most: releases are automatic; how to turn on
    auto-update; the manual commands. Links to `docs/updating.md`.
 8. **Docs.** A list of the five pages, one line each.
@@ -177,7 +180,7 @@ dry run; that each script reproduces its committed SVG is tested.
 
 ### One test file
 
-`scripts/__tests__/docs.test.ts`, written first, proves three things that would otherwise rot:
+`scripts/__tests__/docs.test.ts`, written first, proves four things that would otherwise rot:
 
 - every relative link in `README.md` and `docs/*.md` — Markdown links and the `src` of HTML
   `<img>` tags alike — points at a file that exists, and every `#anchor` in such a link
@@ -185,9 +188,12 @@ dry run; that each script reproduces its committed SVG is tested.
 - the names in the first cells of the README's two command tables, taken together, equal the
   files in `commands/`, and the names in the first cells of its Agents table equal the files
   in `agents/` — nothing missing, nothing extra;
-- each script under `.github/art/`, run with a temporary directory as its output, writes a
-  file byte-for-byte equal to its committed SVG. The scripts therefore take an optional
-  output directory, used only by this test.
+- `logo.mjs` and `how-it-works.mjs`, each run with a temporary directory as its output,
+  write a file byte-for-byte equal to their committed SVG, and each committed SVG contains a
+  `prefers-reduced-motion` rule. The scripts therefore take an optional output directory, used
+  only by this test;
+- `README.md` is at most 150 lines, and every `docs/*.md` has `## TL;DR` as its first `##`
+  heading with at most five bullets under it.
 
 ## My calls
 
@@ -213,6 +219,14 @@ Decided by the agent, not by the human; each can be overturned at approval.
   drawing looks stays validated by eye.
 - **Reduced motion is respected** (human, spec review round 1), with the stills named under
   "The drawings".
+- **O1 uses headless Chrome and `curl`, not a browser tool** (spec review round 2): a proof
+  obligation's tools are matched by exact name, and no browser tool is certain to be in the
+  implementation session.
+- **Georgia is not embedded** (spec review round 2, accepted): an SVG shown through `<img>`
+  cannot load a font, so the drawings' lettering falls back to the reader's serif face where
+  Georgia is missing, and widths shift slightly.
+- *Forwarded to the plan gate:* in the docs test, a link to a directory counts as resolved
+  when the directory exists, and headings inside fenced code blocks are not anchors.
 - *Forwarded to the plan gate:* the draft scripts fail `pnpm format:check` today, require an
   output-directory argument and write extra preview files; the plan must turn them into the
   scripts this spec describes, not only move them.
@@ -241,17 +255,20 @@ One slice.
   light and in dark theme, with no broken image.
 - **Reference:** `https://github.com/leonardosarmentocastro/hitl/blob/<slice branch>/README.md`
   after the slice branch is pushed.
-- **Method:** Open the Reference in a browser with `prefers-color-scheme` light, wait for the
-  images, take a full-page screenshot; repeat with dark. For each screenshot, record one row
-  per drawing: whether its `<img>` loaded (natural width greater than zero).
-  Then, in light theme with `prefers-reduced-motion: reduce` emulated, take one screenshot of
-  each drawing alone.
-- **Pass rule:** A row passes when the image loaded. Four rows: two drawings, two themes.
-  Motion and the two reduced-motion stills are not measured: the human watches the Reference
-  once and compares the two stills with the description under "The drawings".
-- **Artefact:** The two page screenshots, the four-row table, the two reduced-motion
-  screenshots, and the Reference as a link.
-- **Tools:** tool: a browser the session can drive (Claude in Chrome or Playwright)
+- **Method:** With `BASE=https://github.com/leonardosarmentocastro/hitl`: fetch
+  `$BASE/raw/<slice branch>/.github/art/logo.svg` and
+  `$BASE/raw/<slice branch>/.github/art/how-it-works.svg` with `curl -sL -o <file> -w
+  '%{http_code} %{content_type}'`, one row each. Then screenshot the Reference with
+  `google-chrome --headless=new --window-size=1280,3000 --screenshot=<file> <Reference>`,
+  once as is (light) and once with `--force-dark-mode` added. Then screenshot each of the two
+  raw URLs alone with `--force-prefers-reduced-motion` added.
+- **Pass rule:** A row passes when the status is 200 and the content type starts with
+  `image/svg+xml`. Two rows. Whether the page shows the drawings in both themes, whether they
+  move, and whether the two reduced-motion stills match the description under "The drawings"
+  are not measured: the human looks at the four screenshots and opens the Reference once.
+- **Artefact:** The two-row table, the light and dark page screenshots, the two
+  reduced-motion screenshots, and the Reference as a link.
+- **Tools:** command: google-chrome, command: curl
 
 ### O2 — The quick start installs both plugins on a machine that has neither
 
@@ -267,7 +284,7 @@ One slice.
   `claude plugin list`, passing when its output names both `superpowers` and `hitl`. Starting
   `/hitl:brainstorming` is not measured: a fresh configuration directory is not signed in.
 - **Artefact:** The table, and the full terminal output as a text file.
-- **Tools:** command: claude, command: git
+- **Tools:** command: claude
 
 ### O3 — No link in the README or the docs pages is broken
 
