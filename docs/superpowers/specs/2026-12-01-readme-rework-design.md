@@ -2,6 +2,7 @@
 
 **Review mode:** simple
 **Ticket:** none
+**Reviewed:** round 1 (2026-12-01).
 
 ## Intent
 
@@ -27,7 +28,8 @@ in four acts. A documentation website is a later feature, not this one.
 
 - A documentation website.
 - Any change to commands, agents, templates, the doctrine or the scripts under `scripts/`,
-  `installer/` and `runtime/`.
+  `installer/` and `runtime/`. Tests under `scripts/__tests__/` are in scope: one is added and
+  one is repointed (see Constraints).
 - A simplified still of the logo for favicon or social-card sizes.
 
 ## Anti-goals
@@ -44,7 +46,10 @@ in four acts. A documentation website is a later feature, not this one.
   into `main` must keep that prefix.
 - Markdown is never formatted (`.prettierignore`). The scripts under `.github/art/` are
   `.mjs` and must pass `pnpm format:check`.
-- `scripts/__tests__/plugin-prompts.test.ts` reads `README.md`; it must stay green.
+- Two existing tests read `README.md`. `scripts/__tests__/plugin-prompts.test.ts` must stay
+  green as it is. `scripts/__tests__/review-modes.test.ts` asserts that the README contains
+  `three modes`, `**complete**` and `elaborate`; the modes move to `docs/how-it-works.md`, so
+  those three README assertions are repointed at that page, which must contain those words.
 - New pages live in `docs/` directly. `docs/superpowers/` is the only folder the wipe deletes.
 - The drawings are plain SVG with CSS animation and no script, because GitHub shows a README
   image through `<img>`. They carry their own paper-coloured background, so they look the same
@@ -76,8 +81,9 @@ In this order, nothing else:
    Keep the decisions." and one sentence saying what hitl is.
 3. **Three bullets** on what it does: cold reviews at every stage; small stacked PRs built
    test-first; a human who decides only the design questions.
-4. **Quick start.** Prerequisites in one line (Claude Code, Node 20+, git; `gh` signed in on
-   GitHub, or `GITLAB_TOKEN` on GitLab). Then one fenced block:
+4. **Quick start.** Prerequisites in one short paragraph: Claude Code, Node 20+, git; on
+   GitHub, `gh` installed and signed in; on GitLab, a `GITLAB_TOKEN` with the `api` scope, and
+   `GITLAB_URL` set to the instance's address for a self-hosted GitLab. Then one fenced block:
 
    ```bash
    claude plugin marketplace add obra/superpowers-marketplace
@@ -99,8 +105,11 @@ In this order, nothing else:
 
    Then **Agents**, one table, nine rows: `spec-reviewer`, `plan-reviewer`, `slice-reviewer`,
    `adversarial-reviewer`, `security-reviewer`, `implementer`, `fixer`, `evidence`, `handover`.
-   One sentence says an installed repository gets the six chain commands without the `hitl:`
-   prefix.
+   One sentence says an installed repository gets six of them without the `hitl:` prefix:
+   the five chain commands and `implement-stack`.
+
+   In all three tables the first cell of a row is the name in backticks and nothing else:
+   `/hitl:<name>` for a command, `<name>` for an agent. The docs test reads those cells.
 6. **How it works.** The four-act drawing, `.github/art/how-it-works.svg`, then one line
    linking to `docs/how-it-works.md`.
 7. **Staying up to date.** Three lines at most: releases are automatic; how to turn on
@@ -117,9 +126,12 @@ headings. Sentences are short and concrete; no page explains why documentation m
 |---|---|---|
 | `docs/how-it-works.md` | The chain step by step; the three review modes; who decides what; the with/without comparison; the five ideas behind it | Why hitl · How it works · Where you decide · Your first feature · The ideas behind it |
 | `docs/install-into-repo.md` | `/hitl:init` and `--adopt`; the table of files that land; how plugin mode differs (memory on the machine, the wipe PR, `/hitl:cleanup`, `/hitl:merge-stack`) | Install (the `/hitl:init` part) · What lands in your repository · Use it without installing |
-| `docs/evidence.md` | Proof obligations, kinds, the two example kinds and obligations, the "not yet observed" notes | Evidence in the pull request |
+| `docs/evidence.md` | Proof obligations, kinds, the two example kinds and obligations, the "not yet observed" notes | Evidence in the pull request, with the `## Evidence kinds` and `## Proof obligations` headings of its two examples |
 | `docs/updating.md` | Auto-update, manual update, `/hitl:diff`, `/hitl:customize`, `/hitl:help` | Make it yours, keep it current |
 | `docs/developing.md` | Local gates, the drift rule, where the drawings come from, a pointer to `AGENTS.md` for the manifest and releases | Developing |
+
+"Every fact survives" is checked at the grain of a heading: each `##` and `###` of today's
+README has a named new home or a named drop. Sentence-level wording is the builder's.
 
 The preface, the install commands and the license stay in the README. The closing "Pairs well
 with Matt Pocock's skills" paragraph is dropped: the quick start now says it.
@@ -127,7 +139,8 @@ with Matt Pocock's skills" paragraph is dropped: the quick start now says it.
 ### The drawings
 
 Both drafts exist on the branch under `.github/logo-drafts/` and are the accepted look. The
-work is to move them, not to redesign them.
+work is to move them, not to redesign them, with one addition: the reduced-motion still
+below.
 
 - `.github/art/logo.svg` — from `b-cuphead.svg`. A robot sits on a hamster wheel and dangles a
   golden sparkle in front of a running human: the problem hitl answers. Eight drawings at
@@ -149,37 +162,60 @@ work is to move them, not to redesign them.
   files, from `gen-b-cuphead.mjs` and `gen-how-it-works.mjs`. Running a script with no
   argument rewrites its SVG next to it. Each script's output is the same on every run (its
   random numbers are seeded).
+- **Reduced motion.** When the reader's system asks for less movement
+  (`prefers-reduced-motion: reduce`), both drawings hold still. The logo shows its first
+  drawing. The four-act drawing shows all four acts undimmed, each at its end state: the spec
+  written; the "complete" lane lit and the findings table full; the findings sorted, the spec
+  stamped, the three slices stacked and the handover letter present; the lever pulled, three
+  PRs on the desk under the umbrella, the human seated and the last stamp down. No film
+  flicker in either.
 - `.github/logo-drafts/` is deleted, including the earlier `b-rubberhose-v2` draft.
 
-`AGENTS.md`, under "Test-driven development, here", gains one line: the drawings under
-`.github/art/` are validated by a human looking at them, like prompts are validated by a dry
-run, and their scripts are not unit-tested.
+`AGENTS.md`, under "Test-driven development, here", gains one line: how the drawings under
+`.github/art/` look is validated by a human looking at them, like prompts are validated by a
+dry run; that each script reproduces its committed SVG is tested.
 
-### One test
+### One test file
 
-`scripts/__tests__/docs.test.ts`, written first, proves two things that would otherwise rot:
+`scripts/__tests__/docs.test.ts`, written first, proves three things that would otherwise rot:
 
-- every relative link in `README.md` and `docs/*.md` points at a file that exists, and every
-  `#anchor` in such a link matches a heading of its target;
-- every file in `commands/` and `agents/` is named in `README.md`, and the README names no
-  command or agent that has no file.
+- every relative link in `README.md` and `docs/*.md` — Markdown links and the `src` of HTML
+  `<img>` tags alike — points at a file that exists, and every `#anchor` in such a link
+  matches a heading of its target;
+- the names in the first cells of the README's two command tables, taken together, equal the
+  files in `commands/`, and the names in the first cells of its Agents table equal the files
+  in `agents/` — nothing missing, nothing extra;
+- each script under `.github/art/`, run with a temporary directory as its output, writes a
+  file byte-for-byte equal to its committed SVG. The scripts therefore take an optional
+  output directory, used only by this test.
 
 ## My calls
 
 Decided by the agent, not by the human; each can be overturned at approval.
 
+- **Where the review-modes assertions point.** They follow the modes to
+  `docs/how-it-works.md` instead of keeping a modes line in the README; the four-act drawing
+  already names the three modes there.
 - **One slice, not two.** The art alone has nothing a test can prove, so splitting it off
   would cut below the thinness floor. About 14 files in all.
-- **The docs test above.** It was not discussed; it is the cheapest way to keep the links and
-  the command list true after this feature.
-- **Reduced motion.** Both drawings stop on one still drawing when the reader's system asks
-  for reduced motion (`prefers-reduced-motion`). A looping animation at the top of a page is a
-  real distraction for some readers.
+- **The link and command-list cases of the docs test.** They were not discussed; they are the
+  cheapest way to keep the links and the command list true after this feature.
 - **Where "use it without installing" went.** Its details moved to
   `docs/install-into-repo.md` as the comparison between the two ways of running hitl, instead
   of a sixth page.
 - **The shared drawing code** (characters, film grain) may be pulled into
   `.github/art/lib.mjs` or left duplicated in the two scripts; the builder chooses.
+
+## Decisions and declined alternatives
+
+- **The drawing scripts are tested for reproduction only** (human, spec review round 1): the
+  scripts are deterministic, so a test compares their output with the committed SVG; how a
+  drawing looks stays validated by eye.
+- **Reduced motion is respected** (human, spec review round 1), with the stills named under
+  "The drawings".
+- *Forwarded to the plan gate:* the draft scripts fail `pnpm format:check` today, require an
+  output-directory argument and write extra preview files; the plan must turn them into the
+  scripts this spec describes, not only move them.
 
 ## Delivery slices
 
@@ -208,15 +244,20 @@ One slice.
 - **Method:** Open the Reference in a browser with `prefers-color-scheme` light, wait for the
   images, take a full-page screenshot; repeat with dark. For each screenshot, record one row
   per drawing: whether its `<img>` loaded (natural width greater than zero).
+  Then, in light theme with `prefers-reduced-motion: reduce` emulated, take one screenshot of
+  each drawing alone.
 - **Pass rule:** A row passes when the image loaded. Four rows: two drawings, two themes.
-  Motion is not measured: the human watches the Reference once.
-- **Artefact:** The two screenshots, the four-row table, and the Reference as a link.
+  Motion and the two reduced-motion stills are not measured: the human watches the Reference
+  once and compares the two stills with the description under "The drawings".
+- **Artefact:** The two page screenshots, the four-row table, the two reduced-motion
+  screenshots, and the Reference as a link.
 - **Tools:** tool: a browser the session can drive (Claude in Chrome or Playwright)
 
 ### O2 — The quick start installs both plugins on a machine that has neither
 
 - **Claim:** The commands in the README's quick start, run as written, leave superpowers and
-  hitl installed.
+  hitl installed. They install the published plugins, not this branch: the obligation proves
+  the block still works after being moved, not anything the slice changed in the plugin.
 - **Reference:** The fenced `bash` block under `## Quick start` in `README.md` on the slice
   branch, copied character for character.
 - **Method:** Create an empty directory and export it as `CLAUDE_CONFIG_DIR`. Run each line of
@@ -257,8 +298,9 @@ One slice.
 - **Claim:** The command and agent names in `README.md` equal the files in `commands/` and
   `agents/`.
 - **Reference:** `ls commands agents` on the slice branch: 14 commands, 9 agents.
-- **Method:** Run `pnpm test -- docs.test.ts`. Separately write both lists side by side with
-  their counts.
+- **Method:** Run `pnpm test -- docs.test.ts`. Separately write, side by side with their
+  counts, the names in the first cells of the README's two command tables against the files
+  in `commands/`, and those of its Agents table against the files in `agents/`.
 - **Pass rule:** The command exits 0 and the two lists are equal.
 - **Artefact:** The two lists with counts, and the command's result line.
 - **Tools:** command: pnpm
