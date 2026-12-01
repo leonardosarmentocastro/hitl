@@ -1,6 +1,7 @@
 # README rework — design
 
 **Review mode:** simple
+**Ticket:** none
 
 ## Intent
 
