@@ -248,7 +248,9 @@ describe("the README", () => {
   });
   it("gives both drawings alt text", () => {
     for (const src of [".github/art/logo.svg", ".github/art/how-it-works.svg"]) {
-      const tag = readme.match(new RegExp(`<img[^>]*src="${src}"[^>]*>`))?.[0];
+      const tag = readme.match(
+        new RegExp(`<img[^>]*src="${src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>`),
+      )?.[0];
       expect(tag).toMatch(/alt="[^"]{20,}"/);
     }
     const acts = readme.match(/<img[^>]*src="\.github\/art\/how-it-works\.svg"[^>]*>/)?.[0] ?? "";
