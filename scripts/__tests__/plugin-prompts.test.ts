@@ -352,12 +352,15 @@ describe("the plugin runs on GitLab without an install", () => {
       .filter((p) => statSync(p).isFile());
   }
 
-  it("no command, agent, template or the README still refuses every host but GitHub", () => {
+  it("no command, agent, template, the README or a docs page still refuses every host but GitHub", () => {
     const files = [
       ...filesUnder("commands"),
       ...filesUnder("agents"),
       ...filesUnder("templates"),
       join(ROOT, "README.md"),
+      ...readdirSync(join(ROOT, "docs"))
+        .filter((f) => f.endsWith(".md"))
+        .map((f) => join(ROOT, "docs", f)),
     ];
     const offenders = files.filter((f) => {
       const t = readFileSync(f, "utf8");
