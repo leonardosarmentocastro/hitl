@@ -98,4 +98,7 @@ the current version. The head branch prefix decides: any `feat/` branch → a mi
   directories or `scripts/__fixtures__/`, never `docs/superpowers/`, which the wipe deletes.
 - Prompts (agents, commands) are validated by running them on a fixture under
   `.claude/fixtures/` (a dry run — see `/review-spec`), not by unit tests.
+- The drawings under `.github/art/` are written by the scripts beside them. How a drawing
+  looks is validated by a human looking at it, like a prompt by a dry run; that each script
+  reproduces its committed SVG is tested.
 - Workflow YAML is validated by a human watching it run.
