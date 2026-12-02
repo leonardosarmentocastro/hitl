@@ -1,6 +1,9 @@
-// Throwaway spike v4: "how hitl works" in four acts, in the logo's cartoon style.
-// Usage: node gen-how3.mjs <out dir>
+// How hitl works, in four stacked acts: the interview, the review, the verdict, the build.
+// A 40-second loop in the logo's cartoon style; plain SVG with CSS animation, showing every
+// act at its end state under reduced motion. Seeded, so every run writes the same file.
+// Usage: node .github/art/how-it-works.mjs [<out dir>]  (default: this script's directory)
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const N = 8;
 const MS = 83;
@@ -30,7 +33,7 @@ const SPLIT = [0, 24, 46, 72, 100]; // act boundaries, percent of the loop
 const FONT = `font-family="Georgia,serif" font-weight="700"`;
 
 let seed = 31;
-const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const f1 = (v) => Number(v).toFixed(1);
 const j = (v, a = 0.7) => f1(v + (rnd() * 2 - 1) * a);
 const hose = (a, c, b, w = 7) =>
@@ -41,7 +44,9 @@ const shoe = (x, y, fill = OCHRE) =>
   `<ellipse cx="${j(x + 5)}" cy="${j(y)}" rx="14" ry="8" fill="${fill}" stroke="${INK}" stroke-width="3"/>`;
 const pieEye = (x, y, rx, ry, face) =>
   `<ellipse cx="${j(x)}" cy="${j(y)}" rx="${rx}" ry="${ry}" fill="${INK}"/><path d="M${f1(x)} ${f1(y)} L${f1(x + rx + 2)} ${f1(y - ry)} L${f1(x + rx + 2)} ${f1(y - 1)}Z" fill="${face}"/>`;
-const leg = (hip, dx, fill) => hose(hip, [hip[0] + dx / 2 + 9, (hip[1] + GROUND) / 2 - 4], [hip[0] + dx, GROUND]) + shoe(hip[0] + dx, GROUND, fill);
+const leg = (hip, dx, fill) =>
+  hose(hip, [hip[0] + dx / 2 + 9, (hip[1] + GROUND) / 2 - 4], [hip[0] + dx, GROUND]) +
+  shoe(hip[0] + dx, GROUND, fill);
 
 // The human, standing, feet centre x 165, facing right. b = 0 | 1 (two drawings: a soft bounce)
 function human(b, reading = false) {
@@ -51,7 +56,9 @@ function human(b, reading = false) {
   const sh = [174, 206 + by];
   const hx = 182;
   const hy = 172;
-  const arm = (dx) => hose(sh, [sh[0] + dx / 2, sh[1] + 22], [sh[0] + dx, sh[1] + 12], 6) + glove(sh[0] + dx, sh[1] + 12);
+  const arm = (dx) =>
+    hose(sh, [sh[0] + dx / 2, sh[1] + 22], [sh[0] + dx, sh[1] + 12], 6) +
+    glove(sh[0] + dx, sh[1] + 12);
   return `<ellipse cx="170" cy="${GROUND + 8}" rx="34" ry="5" fill="${INK}" opacity=".2"/>
     ${leg(hip, -8)}${arm(-6)}
     <g transform="translate(${hip[0]} ${hip[1]}) scale(${(1 / sy).toFixed(3)} ${sy}) translate(${-hip[0]} -238)">
@@ -109,10 +116,17 @@ function robot(b, fill, hold = "none") {
     ${leg([180, 246 + by], 6, INK)}`;
 }
 
-const two = (draw) => [0, 1].map((i) => `<g class="hw-i" style="animation-delay:${i * 4 * MS}ms">${draw(i)}</g>`).join("");
+const two = (draw) =>
+  [0, 1]
+    .map(
+      (i) =>
+        `<g class="${i === 0 ? "hw-i hw-i0" : "hw-i"}" style="animation-delay:${i * 4 * MS}ms">${draw(i)}</g>`,
+    )
+    .join("");
 const place = (x, ground, s, cx, inner, flip = false) =>
   `<g transform="translate(${x} ${ground}) scale(${flip ? -s : s} ${s}) translate(${-cx} ${-GROUND})">${inner}</g>`;
-const head = (x, y, fill, kind, s = 0.5) => `<g transform="translate(${x} ${y}) scale(${s}) translate(-170 -51)">${face(fill, kind)}</g>`;
+const head = (x, y, fill, kind, s = 0.5) =>
+  `<g transform="translate(${x} ${y}) scale(${s}) translate(-170 -51)">${face(fill, kind)}</g>`;
 
 function film() {
   let s = "";
@@ -128,20 +142,32 @@ function film() {
 
 // ---------- timeline helpers (percent of the loop) ----------
 const css = [];
-const T = (name, timing = "step-end") => `animation:${name} ${LOOP}s ${timing} infinite var(--t,0s)`;
+const T = (name, timing = "step-end") =>
+  `animation:${name} ${LOOP}s ${timing} infinite var(--t,0s)`;
 let uid = 0;
-/** A class that is visible only inside the given [from, to] windows. */
-function during(...wins) {
+const stills = []; // classes shown under reduced motion
+const slides = []; // [class, dx, dy]: slide classes, held at their end offset under reduced motion
+/**
+ * A class that is visible only inside the given [from, to] windows. A trailing
+ * `{ still: true }` keeps the element visible in the reduced-motion still.
+ */
+function during(...args) {
+  const { still = false } = Array.isArray(args.at(-1)) ? {} : args.pop();
+  const wins = args;
   const name = `hw-o${uid++}`;
+  if (still) stills.push(name);
   let s = wins[0][0] === 0 ? "" : "0%{opacity:0}";
   for (const [a, b] of wins) s += `${a}%{opacity:1}${b === 100 ? "" : `${b}%{opacity:0}`}`;
-  css.push(`@keyframes ${name}{${s}100%{opacity:${wins.at(-1)[1] === 100 ? 1 : 0}}}.${name}{${T(name)}}`);
+  css.push(
+    `@keyframes ${name}{${s}100%{opacity:${wins.at(-1)[1] === 100 ? 1 : 0}}}.${name}{${T(name)}}`,
+  );
   return name;
 }
-const from = (p) => during([p, 100]);
+const from = (p) => during([p, 100], { still: true });
 /** A class that slides its element by dx between a% and b%, in `steps` jumps. */
 function slide(a, b, dx, dy = 0, steps = 8) {
   const name = `hw-m${uid++}`;
+  slides.push([name, dx, dy]);
   css.push(
     `@keyframes ${name}{0%{transform:translate(0,0)}${a}%{transform:translate(0,0)}${b}%{transform:translate(${dx}px,${dy}px)}100%{transform:translate(${dx}px,${dy}px)}}.${name}{${T(name, `steps(${steps},end)`)}}`,
   );
@@ -170,7 +196,8 @@ const bubble = (x, y, cls, inner, flip = false) => `
     ${inner}
   </g>`;
 const spark = `<path d="M0,-12 C2,-3 3,-2 12,0 C3,2 2,3 0,12 C-2,3 -3,2 -12,0 C-3,-2 -2,-3 0,-12Z" fill="${GOLD}" stroke="${INK}" stroke-width="2"/>`;
-const word = (t, fill = INK) => `<text y="7" text-anchor="middle" ${FONT} font-size="20" fill="${fill}">${t}</text>`;
+const word = (t, fill = INK) =>
+  `<text y="7" text-anchor="middle" ${FONT} font-size="20" fill="${fill}">${t}</text>`;
 const envelope = (x, y, cls) => `
   <g class="${cls}" transform="translate(${x} ${y}) rotate(-8)">
     <rect x="-18" y="-12" width="36" height="24" rx="2" fill="#fff" stroke="${INK}" stroke-width="3"/>
@@ -205,7 +232,11 @@ const sheet = (x, y, w, h, title, lineCls) => `
 // =====================================================================
 // ACT 1 — the interview → the writers → the spec            (0% – 30%)
 // =====================================================================
-const QA = [[1, 2.5, 4], [4, 5.5, 7], [7, 8, 9]]; // [robot asks, human answers, note written]
+const QA = [
+  [1, 2.5, 4],
+  [4, 5.5, 7],
+  [7, 8, 9],
+]; // [robot asks, human answers, note written]
 const noteLines = QA.map(([, , n]) => from(n));
 const typing = Array.from({ length: 8 }, (_, k) => [13 + k, 13.5 + k]);
 const specLines = [14.5, 15.7, 16.9, 18.1, 19.3, 20.5].map(from);
@@ -217,13 +248,26 @@ const act1 = `
   ${sign(790, 42, GA, 3, "the spec", during([21, 24]))}
   ${place(92, GA, 0.6, 165, two(human))}
   ${desk(134, 216, GA)}
-  ${place(262, GA, 0.62, 170, two((b) => robot(b, TEAL, "notes")), true)}
+  ${place(
+    262,
+    GA,
+    0.62,
+    170,
+    two((b) => robot(b, TEAL, "notes")),
+    true,
+  )}
   ${bubble(232, 128, during(...QA.map(([a, b]) => [a, b])), word("?"), true)}
   ${bubble(118, 122, during(...QA.map(([, a, b]) => [a, b])), spark)}
   <g class="${slide(10, 13, 262, 0, 10)}"><g transform="rotate(-6 175 ${GA - 60})">${sheet(162, GA - 80, 28, 36, "", noteLines)}</g></g>
   ${arrow(300, 410, GA - 14)}
   <text x="355" y="${GA - 22}" text-anchor="middle" ${FONT} font-style="italic" font-size="11.500" fill="${INK}">the notes</text>
-  ${place(505, GA, 0.62, 170, two((b) => robot(b, SALMON)))}
+  ${place(
+    505,
+    GA,
+    0.62,
+    170,
+    two((b) => robot(b, SALMON)),
+  )}
   ${desk(532, 612, GA)}
   <rect x="566" y="${GA - 74}" width="24" height="22" fill="#fff" stroke="${INK}" stroke-width="2.5"/>
   <path d="M570 ${GA - 68} h16 M570 ${GA - 62} h16" stroke="${INK}" stroke-width="1.5"/>
@@ -239,15 +283,43 @@ const act1 = `
 // ACT 2 — how hard to review → the findings                  (24% – 46%)
 // =====================================================================
 const LANES = [
-  { name: "simple", y: 352, crew: ["reader"], note: "one cold read", pill: [26, 29], lit: [[26, 29]] },
-  { name: "elaborate", y: 402, crew: ["reader", "breaker"], note: "+ one tries to break it", pill: [29, 32], lit: [[29, 30.5], [30.5, 32]] },
-  { name: "complete", y: 452, crew: ["reader", "breaker", "detective"], note: "+ a security audit", pill: [32, 42], lit: [[33, 36], [36, 39], [39, 42]] },
+  {
+    name: "simple",
+    y: 352,
+    crew: ["reader"],
+    note: "one cold read",
+    pill: [26, 29],
+    lit: [[26, 29]],
+  },
+  {
+    name: "elaborate",
+    y: 402,
+    crew: ["reader", "breaker"],
+    note: "+ one tries to break it",
+    pill: [29, 32],
+    lit: [
+      [29, 30.5],
+      [30.5, 32],
+    ],
+  },
+  {
+    name: "complete",
+    y: 452,
+    crew: ["reader", "breaker", "detective"],
+    note: "+ a security audit",
+    pill: [32, 42],
+    lit: [
+      [33, 36],
+      [36, 39],
+      [39, 42],
+    ],
+  },
 ];
 const CREW = { reader: COLD, breaker: HOT, detective: "#aab4c4" };
 const lanes = LANES.map(
   (l) => `
   <rect x="196" y="${l.y - 21}" width="402" height="42" rx="21" fill="${CREAM}" fill-opacity=".55" stroke="${INK}" stroke-width="2.5"/>
-  <rect class="${during(l.pill)}" x="196" y="${l.y - 21}" width="402" height="42" rx="21" fill="${GOLD}" fill-opacity=".55" stroke="${INK}" stroke-width="3.5"/>
+  <rect class="${during(l.pill, { still: l === LANES[2] })}" x="196" y="${l.y - 21}" width="402" height="42" rx="21" fill="${GOLD}" fill-opacity=".55" stroke="${INK}" stroke-width="3.5"/>
   <text x="212" y="${l.y + 5}" ${FONT} font-style="italic" font-size="14" fill="${INK}">${l.name}</text>
   ${l.crew.map((c, k) => `<circle class="${during(l.lit[k])}" cx="${318 + k * 48}" cy="${l.y}" r="22" fill="#fff" stroke="${RED}" stroke-width="4"/>${head(318 + k * 48, l.y + 2, CREW[c], c, 0.46)}`).join("")}
   <text x="${318 + l.crew.length * 48 - 14}" y="${l.y + 4}" ${FONT} font-style="italic" font-size="11.500" fill="${INK}">${l.note}</text>`,
@@ -262,14 +334,33 @@ const act2 = `
   ${arrow(612, 676, 402)}
   ${sign(770, 304, GB, 5, "the findings", during([42, 46]))}
   <g transform="rotate(3 740 420)">${findings(696, 366, 1, [34, 35.5, 37, 38.5, 40.5].map(from))}</g>
-  ${[["blocker", RED], ["major", OCHRE], ["minor", YELLOW]].map(([t, c], k) => `<circle cx="${676 + k * 68}" cy="${GB - 16}" r="5" fill="${c}" stroke="${INK}" stroke-width="2"/><text x="${685 + k * 68}" y="${GB - 12}" ${FONT} font-style="italic" font-size="11" fill="${INK}">${t}</text>`).join("")}`;
+  ${[
+    ["blocker", RED],
+    ["major", OCHRE],
+    ["minor", YELLOW],
+  ]
+    .map(
+      ([t, c], k) =>
+        `<circle cx="${676 + k * 68}" cy="${GB - 16}" r="5" fill="${c}" stroke="${INK}" stroke-width="2"/><text x="${685 + k * 68}" y="${GB - 12}" ${FONT} font-style="italic" font-size="11" fill="${INK}">${t}</text>`,
+    )
+    .join("")}`;
 
 // =====================================================================
 // ACT 3 — triage → your call → the spec is amended → slices → handover (46% – 72%)
 // =====================================================================
-const TRAYS = [["apply", 630], ["decline", 668], ["your call", 706]];
+const TRAYS = [
+  ["apply", 630],
+  ["decline", 668],
+  ["your call", 706],
+];
 // finding k lands in tray t at p%
-const SORT = [[0, 0, 48], [1, 2, 50], [2, 0, 52], [3, 1, 54], [4, 2, 55.5]];
+const SORT = [
+  [0, 0, 48],
+  [1, 2, 50],
+  [2, 0, 52],
+  [3, 1, 54],
+  [4, 2, 55.5],
+];
 const trays = TRAYS.map(([name, y], t) => {
   const mine = SORT.filter(([, tt]) => tt === t);
   return `
@@ -279,7 +370,10 @@ const trays = TRAYS.map(([name, y], t) => {
   ${mine.map(([k, , p], n) => `<circle class="${from(p)}" cx="${180 + n * 17}" cy="${y + 15}" r="6" fill="${SEV[k]}" stroke="${INK}" stroke-width="2"/>`).join("")}
   ${t === 2 ? [59.5, 62.5].map((p, n) => `<path class="${from(p)}" d="M${176 + n * 17} ${y + 15} l3 4 l6 -8" stroke="${INK}" stroke-width="2.500" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`).join("") : ""}`;
 }).join("");
-const ASK = [[56.5, 58, 59.5], [59.5, 61, 62.5]];
+const ASK = [
+  [56.5, 58, 59.5],
+  [59.5, 61, 62.5],
+];
 const act3 = `
   ${banner(556, "ACT 3 · THE VERDICT — THE AGENT SORTS, YOU DECIDE")}
   ${groundLine(GC)}
@@ -287,9 +381,20 @@ const act3 = `
   ${sign(404, 572, GC, 7, "your call", during([56, 63]))}
   ${sign(560, 572, GC, 8, "spec amended", during([63, 67]))}
   ${sign(720, 572, GC, 9, "slice plans", during([67, 72]))}
-  <g transform="rotate(-4 50 670)">${findings(24, 640, 0.56, SORT.map(([, , p]) => during([46, p])))}</g>
+  <g transform="rotate(-4 50 670)">${findings(
+    24,
+    640,
+    0.56,
+    SORT.map(([, , p]) => during([46, p])),
+  )}</g>
   ${trays}
-  ${place(292, GC, 0.62, 170, two((b) => robot(b, TEAL, "notes")))}
+  ${place(
+    292,
+    GC,
+    0.62,
+    170,
+    two((b) => robot(b, TEAL, "notes")),
+  )}
   ${desk(326, 396, GC)}
   ${place(436, GC, 0.6, 165, two(human), true)}
   ${bubble(322, GC - 106, during(...ASK.map(([a, b]) => [a, b])), word("?"))}
@@ -317,8 +422,17 @@ const CX = 400;
 const CY = 935;
 const R = 90;
 const D = R * 0.707;
-const LAPS = [[74.5, 80.5], [80.5, 86.5], [86.5, 92.5]];
-const STATIONS = [["implementer", TEAL, -1, -1], ["reviewer", COLD, 1, -1], ["fixer", OCHRE, 1, 1], ["evidence", MAUVE, -1, 1]];
+const LAPS = [
+  [74.5, 80.5],
+  [80.5, 86.5],
+  [86.5, 92.5],
+];
+const STATIONS = [
+  ["implementer", TEAL, -1, -1],
+  ["reviewer", COLD, 1, -1],
+  ["fixer", OCHRE, 1, 1],
+  ["evidence", MAUVE, -1, 1],
+];
 LAPS.forEach(([a, b], k) =>
   css.push(
     `@keyframes hw-tr${k}{0%{transform:rotate(-45deg)}${a}%{transform:rotate(-45deg)}${b}%{transform:rotate(315deg)}100%{transform:rotate(315deg)}}.hw-tr${k}{transform-origin:${CX}px ${CY}px;${T(`hw-tr${k}`, "steps(8,end)")}}`,
@@ -330,7 +444,13 @@ const act4 = `
   ${banner(826, "ACT 4 · THE BUILD — A NEW SESSION, AGENTS ONLY")}
   ${groundLine(GD)}
   ${sign(132, 870, GD, 10, "/implement-stack", during([72, 74.5]), 164)}
-  ${place(58, GD, 0.62, 170, two((b) => robot(b, "#a8c98f")))}
+  ${place(
+    58,
+    GD,
+    0.62,
+    170,
+    two((b) => robot(b, "#a8c98f")),
+  )}
   ${desk(92, 186, GD)}
   <g class="${slide(72, 73.4, 190, 0, 7)}">${envelope(-52, GD - 54, from(72))}</g>
   ${bubble(96, GD - 112, during([73.4, 74.5]), word("!", RED))}
@@ -342,8 +462,21 @@ const act4 = `
   ${arrow(236, 296, CY + 35)}
   <ellipse cx="${CX}" cy="${GD + 8}" rx="80" ry="6" fill="${INK}" opacity=".2"/>
   <path d="M${CX} ${CY} L${CX - 52} ${GD + 6} M${CX} ${CY} L${CX + 52} ${GD + 6} M${CX - 70} ${GD + 6} L${CX + 70} ${GD + 6}" stroke="#8a6238" stroke-width="7" fill="none" stroke-linecap="round"/>
-  <g class="${during([0, 74.5])}">${Array.from({ length: 8 }, (_, k) => { const a = (k * 45 * Math.PI) / 180; return `<line x1="${CX}" y1="${CY}" x2="${f1(CX + (R - 6) * Math.cos(a))}" y2="${f1(CY + (R - 6) * Math.sin(a))}" stroke="${INK}" stroke-width="2.5" opacity=".4"/>`; }).join("")}</g>
-  <g class="${from(74.5)}">${Array.from({ length: N }, (_, i) => `<g class="hw-c" style="animation-delay:${i * MS}ms">${Array.from({ length: 8 }, (_, k) => { const a = ((k * 45 + (i * 45) / N) * Math.PI) / 180; return `<line x1="${CX}" y1="${CY}" x2="${f1(CX + (R - 6) * Math.cos(a))}" y2="${f1(CY + (R - 6) * Math.sin(a))}" stroke="${INK}" stroke-width="2.5" opacity=".4"/>`; }).join("")}</g>`).join("")}
+  <g class="${during([0, 74.5])}">${Array.from({ length: 8 }, (_, k) => {
+    const a = (k * 45 * Math.PI) / 180;
+    return `<line x1="${CX}" y1="${CY}" x2="${f1(CX + (R - 6) * Math.cos(a))}" y2="${f1(CY + (R - 6) * Math.sin(a))}" stroke="${INK}" stroke-width="2.5" opacity=".4"/>`;
+  }).join("")}</g>
+  <g class="${from(74.5)}">${Array.from(
+    { length: N },
+    (_, i) =>
+      `<g class="${i === 0 ? "hw-c hw-c0" : "hw-c"}" style="animation-delay:${i * MS}ms">${Array.from(
+        { length: 8 },
+        (_, k) => {
+          const a = ((k * 45 + (i * 45) / N) * Math.PI) / 180;
+          return `<line x1="${CX}" y1="${CY}" x2="${f1(CX + (R - 6) * Math.cos(a))}" y2="${f1(CY + (R - 6) * Math.sin(a))}" stroke="${INK}" stroke-width="2.5" opacity=".4"/>`;
+        },
+      ).join("")}</g>`,
+  ).join("")}
     <path d="M${CX - R - 16} ${CY - 40} q-12 40 0 80 M${CX + R + 16} ${CY - 40} q12 40 0 80" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55"/></g>
   <circle cx="${CX}" cy="${CY}" r="${R - 4}" fill="none" stroke="${WOOD}" stroke-width="9"/>
   <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${INK}" stroke-width="3.5"/>
@@ -353,7 +486,9 @@ const act4 = `
   ${STATIONS.map(([name, fill, sx, sy], k) => {
     const x = CX + sx * D;
     const y = CY + sy * D;
-    const lit = during(...LAPS.map(([a, b]) => [a + ((b - a) * k) / 4, a + ((b - a) * (k + 1)) / 4]));
+    const lit = during(
+      ...LAPS.map(([a, b]) => [a + ((b - a) * k) / 4, a + ((b - a) * (k + 1)) / 4]),
+    );
     return `<circle class="${lit}" cx="${f1(x)}" cy="${f1(y)}" r="27" fill="${GOLD}" stroke="${INK}" stroke-width="2.5"/>${head(f1(x), f1(y), fill, "plain", 0.52)}
       <text x="${f1(x + sx * 30)}" y="${f1(y + sy * 22 + 5)}" text-anchor="${sx < 0 ? "end" : "start"}" ${FONT} font-style="italic" font-size="14" fill="${INK}">${name}</text>`;
   }).join("")}
@@ -362,16 +497,25 @@ const act4 = `
   <g class="${from(92.5)}">
     <path d="M800 ${GD + 6} V${GD - 84} h26 V${GD + 6}" stroke="${INK}" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="798" y="${GD - 88}" width="30" height="34" rx="6" fill="${WOOD}" stroke="${INK}" stroke-width="3"/>
-    ${place(778, GD + 14, 0.66, 165, two((b) => human(b, true)), true)}
+    ${place(
+      778,
+      GD + 14,
+      0.66,
+      165,
+      two((b) => human(b, true)),
+      true,
+    )}
   </g>
   <rect x="606" y="${GD - 34}" width="200" height="40" fill="#c98f52" stroke="${INK}" stroke-width="3"/>
   ${desk(600, 812, GD)}
-  ${LAPS.map(([, b], k) => `
+  ${LAPS.map(
+    ([, b], k) => `
   <g class="${from(b)}" transform="rotate(${[-3, 2, -1.5][k]} ${PRX} ${TOP - 12 - k * 25})">
     <rect x="${PRX - 36}" y="${TOP - 24 - k * 25}" width="72" height="24" rx="4" fill="#fff" stroke="${INK}" stroke-width="3"/>
     <rect x="${PRX - 36}" y="${TOP - 24 - k * 25}" width="12" height="24" rx="4" fill="${[RED, OCHRE, TEAL][k]}" stroke="${INK}" stroke-width="3"/>
     <text x="${PRX + 6}" y="${TOP - 7 - k * 25}" text-anchor="middle" ${FONT} font-size="13" fill="${INK}">PR ${k + 1}</text>
-  </g>`).join("")}
+  </g>`,
+  ).join("")}
   <g class="${from(93.5)}" transform="translate(${PRX} ${TOP - 112})">
     <path d="M-50 0 Q0 -52 50 0 q-12 -9 -25 0 q-12 -9 -25 0 q-12 -9 -25 0 q-12 -9 -25 0Z" fill="${RED}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
     <path d="M0 -4 V30" stroke="${INK}" stroke-width="3"/>
@@ -387,12 +531,30 @@ css.unshift(
   `@keyframes hw-show{0%{visibility:visible}${100 / N}%{visibility:hidden}100%{visibility:hidden}}`,
   `@keyframes hw-show2{0%{visibility:visible}50%{visibility:hidden}100%{visibility:hidden}}`,
 );
-const ROWS = [[0, 262], [262, 530], [530, 800], [800, H]];
+const ROWS = [
+  [0, 262],
+  [262, 530],
+  [530, 800],
+  [800, H],
+];
 const dims = ROWS.map(([y1, y2], k) => {
-  const off = [[0, SPLIT[k]], [SPLIT[k + 1], 100]].filter(([a, b]) => b > a);
+  const off = [
+    [0, SPLIT[k]],
+    [SPLIT[k + 1], 100],
+  ].filter(([a, b]) => b > a);
   return `<rect class="${during(...off)}" y="${y1}" width="${W}" height="${y2 - y1}" fill="#3a2a10" fill-opacity=".42"/>`;
 });
 const acts = [act1, act2, act3, act4];
+// The reduced-motion still: every act undimmed, at its end state. It must be the last rule:
+// `[class^="hw-"]` and `.hw-oN` have the same specificity.
+css.push(
+  `@media (prefers-reduced-motion:reduce){` +
+    `[class^="hw-"]{animation:none}` +
+    `[class^="hw-o"]{opacity:0}` +
+    stills.map((c) => `.${c}{opacity:1}`).join("") +
+    slides.map(([c, dx, dy]) => `.${c}{transform:translate(${dx}px,${dy}px)}`).join("") +
+    `.hw-c0,.hw-i0{visibility:visible}}`,
+);
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="How hitl works, in four acts. Act 1: the agent interviews you and takes notes; the notes become a written spec. Act 2: reviewers who never saw the interview read the spec, as hard as you choose (simple: one cold read; elaborate: plus one who tries to break it; complete: plus a security audit), and write a table of findings by severity. Act 3: the agent sorts each finding into apply, decline or your call, asks you about the ones only you can decide, and amends the spec, for up to two rounds; you approve; the work is planned as small slices, reviewed the same way, and a handover letter is written. Act 4: in a new session, agents only, each slice goes through implementer, reviewer, fixer and evidence and becomes one PR; an umbrella PR collects them and you review.">
 <style>${css.join("\n")}</style>
@@ -420,17 +582,11 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" wid
     <ellipse cx="450" cy="${H + 6}" rx="560" ry="46" fill="#9c8a4e" opacity=".6"/>
   </g>
   ${acts.map((a, k) => `<g filter="url(#hw-ink)">${a}</g>${dims[k]}`).join("\n")}
-  ${Array.from({ length: N }, (_, i) => `<g class="hw-c" style="animation-delay:${i * MS}ms">${film()}</g>`).join("")}
+  ${Array.from({ length: N }, (_, i) => `<g class="${i === 0 ? "hw-c hw-c0" : "hw-c"}" style="animation-delay:${i * MS}ms">${film()}</g>`).join("")}
   <rect width="${W}" height="${H}" filter="url(#hw-grain)" opacity=".15"/>
   <rect width="${W}" height="${H}" fill="url(#hw-vig)"/>
 </g>
 </svg>`;
 
-const out = process.argv[2];
-writeFileSync(`${out}/how-it-works-v4.svg`, svg);
-writeFileSync(
-  `${out}/screen.html`,
-  `<h2>How hitl works — four acts (spike v4)</h2>
-<p class="subtitle">One ${LOOP}-second loop. The acts play top to bottom; the ones not playing are dimmed.</p>
-<div style="max-width:900px">${svg.replace(`width="${W}" height="${H}"`, 'width="100%"')}</div>`,
-);
+const out = process.argv[2] ?? import.meta.dirname;
+writeFileSync(join(out, "how-it-works.svg"), svg);

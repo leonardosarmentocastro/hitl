@@ -2,6 +2,7 @@
 <style>
 .cf{visibility:hidden;animation:show 664ms step-end infinite}
 @keyframes show{0%{visibility:visible}12.5%{visibility:hidden}100%{visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.cf{animation:none}.cf0{visibility:visible}}
 </style>
 <defs>
   <clipPath id="card"><rect x="20" y="-10" width="390" height="345" rx="20"/></clipPath>
@@ -18,7 +19,7 @@
     <ellipse cx="215" cy="345" rx="260" ry="60" fill="#9c8a4e" opacity=".6"/>
     <ellipse cx="330" cy="250" rx="80" ry="50" fill="#d98b6a" opacity=".3"/>
   </g>
-<g class="cf" style="animation-delay:0ms">
+<g class="cf cf0" style="animation-delay:0ms">
   <g transform="translate(-0.5 0.1)" filter="url(#ink0)">
     <ellipse cx="170" cy="320" rx="92" ry="8" fill="#1a1410" opacity=".22"/>
     <path d="M170 195 L120 318 M170 195 L220 318 M98 318 L242 318" stroke="#8a6238" stroke-width="8" fill="none" stroke-linecap="round"/>
